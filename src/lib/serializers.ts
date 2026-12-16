@@ -25,6 +25,11 @@ function uniqueStrings(values: Array<string | null | undefined>): string[] {
   return [...new Set(values.filter((value): value is string => Boolean(value)))];
 }
 
+function roundDimension(value: number | null | undefined): number | undefined {
+  if (value === null || value === undefined || Number.isNaN(value)) return undefined;
+  return Math.round(value * 100) / 100;
+}
+
 export function serializeAddress(address: AddressRow) {
   return {
     id: address.id,
@@ -81,7 +86,7 @@ export async function serializeBooks(rows: BookRow[]) {
   return rows.map((book) => {
     const discount = discountMap.get(book.id);
     const authors = authorsMap.get(book.id) ?? [book.penulis];
-    const images = imagesMap.get(book.id) ?? [book.coverUrl];
+    const images = imagesMap.get(book.id) ?? (book.coverUrl ? [book.coverUrl] : []);
 
     return {
       id: book.id,
@@ -100,10 +105,10 @@ export async function serializeBooks(rows: BookRow[]) {
       deskripsi: book.deskripsi ?? undefined,
       isbn: book.isbn ?? undefined,
       tahunTerbit: book.tahunTerbit ?? undefined,
-      berat: book.berat ?? undefined,
-      panjang: book.panjang ?? undefined,
-      lebar: book.lebar ?? undefined,
-      tinggi: book.tinggi ?? undefined,
+      berat: roundDimension(book.berat),
+      panjang: roundDimension(book.panjang),
+      lebar: roundDimension(book.lebar),
+      tinggi: roundDimension(book.tinggi),
       kataKunci: keywordsMap.get(book.id) ?? [],
       daftarPenulis: authors,
       gambarProduk: images,
@@ -129,13 +134,17 @@ export async function serializeSubmissions(rows: SubmissionRow[]) {
     db.select().from(submissionKeywords).where(inArray(submissionKeywords.submissionId, ids)),
   ]);
 
-  const assetsMap = new Map<string, Array<{ nama: string; tipe: string; ukuran: string; url?: string }>>();
+  const assetsMap = new Map<
+    string,
+    Array<{ nama: string; tipe: string; ukuran: string; url?: string; isPreview: boolean }>
+  >();
   for (const row of [...assetRows].sort((a, b) => a.urutan - b.urutan)) {
     const list = assetsMap.get(row.submissionId) ?? [];
     list.push({
       nama: row.nama,
       tipe: row.tipe,
       ukuran: row.ukuran,
+      isPreview: row.isPreview,
       ...(row.url ? { url: row.url } : {}),
     });
     assetsMap.set(row.submissionId, list);
@@ -183,10 +192,20 @@ export async function serializeOrders(rows: OrderRow[]) {
 
   const ids = rows.map((row) => row.id);
 
-  const [itemRows, paymentRows, shipmentRows] = await Promise.all([
+  const [itemRows, paymentRows, shipmentRows, events] = await Promise.all([
     db.select().from(orderItems).where(inArray(orderItems.orderId, ids)),
     db.select().from(payments).where(inArray(payments.orderId, ids)),
     db.select().from(shipments).where(inArray(shipments.orderId, ids)),
+    db
+      .select()
+      .from(shipmentTrackingEvents)
+      .where(
+        inArray(
+          shipmentTrackingEvents.shipmentId,
+          db.select({ id: shipments.id }).from(shipments).where(inArray(shipments.orderId, ids)),
+        ),
+      )
+      .orderBy(desc(shipmentTrackingEvents.occurredAt)),
   ]);
 
   const itemsMap = new Map<string, typeof itemRows>();
@@ -196,12 +215,6 @@ export async function serializeOrders(rows: OrderRow[]) {
     itemsMap.set(row.orderId, list);
   }
 
-  // Read tracking history once for all shipments on this page.
-  const events = shipmentRows.length
-    ? await db.select().from(shipmentTrackingEvents)
-        .where(inArray(shipmentTrackingEvents.shipmentId, shipmentRows.map(row => row.id)))
-        .orderBy(desc(shipmentTrackingEvents.occurredAt))
-    : [];
   const history = new Map<string, {time: Date; label: string; location?: string}[]>();
   for (const event of events) {
     const list = history.get(event.shipmentId) ?? [];

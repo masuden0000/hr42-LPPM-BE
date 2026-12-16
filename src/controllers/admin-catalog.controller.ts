@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { Request, Response } from "express";
 
 import { db } from "../db";
@@ -20,28 +20,34 @@ import {
 import { HttpError } from "../lib/http-error";
 import { getPagination, paginationMeta } from "../lib/pagination";
 import { serializeBooks } from "../lib/serializers";
+import { storeAdminProductImages } from "../lib/submission-media";
 import type {
   BookListQuery,
   CreateBookInput,
   UpdateBookInput,
   UpdateBookStatusInput,
+  UploadAdminProductMediaInput,
 } from "../validators/schemas.js";
 
 function sortExpression(sort: BookListQuery["sort"]) {
   switch (sort) {
+    case "price_asc":
     case "termurah":
       return asc(books.harga);
+    case "price_desc":
     case "termahal":
       return desc(books.harga);
+    case "title_asc":
     case "judul":
       return asc(books.judul);
+    case "newest":
     case "terbaru":
     default:
       return desc(books.createdAt);
   }
 }
 
-async function buildAdminConditions(query: BookListQuery) {
+function buildAdminConditions(query: BookListQuery) {
   const conditions: SQL[] = [];
 
   if (query.status) {
@@ -60,13 +66,15 @@ async function buildAdminConditions(query: BookListQuery) {
   }
 
   if (query.kategori) {
-    const [category] = await db
-      .select({ id: categories.id })
-      .from(categories)
-      .where(sql`lower(${categories.nama}) = ${query.kategori.toLowerCase()}`)
-      .limit(1);
-
-    conditions.push(category ? eq(books.categoryId, category.id) : sql`false`);
+    conditions.push(
+      inArray(
+        books.categoryId,
+        db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(sql`lower(${categories.nama}) = ${query.kategori.toLowerCase()}`),
+      ),
+    );
   }
 
   return conditions.length > 0 ? and(...conditions)! : undefined;
@@ -75,20 +83,18 @@ async function buildAdminConditions(query: BookListQuery) {
 export async function listAdminBooks(req: Request, res: Response) {
   const query = res.locals.query as BookListQuery;
   const { page, limit, offset } = getPagination(query);
-  const where = await buildAdminConditions(query);
+  const where = buildAdminConditions(query);
 
-  const [{ value: total }] = await db
-    .select({ value: count() })
-    .from(books)
-    .where(where);
-
-  const rows = await db
-    .select()
-    .from(books)
-    .where(where)
-    .orderBy(sortExpression(query.sort))
-    .limit(limit)
-    .offset(offset);
+  const [[{ value: total }], rows] = await Promise.all([
+    db.select({ value: count() }).from(books).where(where),
+    db
+      .select()
+      .from(books)
+      .where(where)
+      .orderBy(sortExpression(query.sort))
+      .limit(limit)
+      .offset(offset),
+  ]);
 
   res.json({
     success: true,
@@ -122,8 +128,13 @@ export async function createBook(req: Request, res: Response) {
   const categoryId = await resolveCategoryId(payload.categoryId, payload.kategori);
   const slug = await uniqueSlug(payload.judul);
   const primaryAuthor = payload.daftarPenulis[0];
-  const coverUrl = payload.coverUrl ?? payload.gambarProduk[0] ?? "/books/book-1.webp";
-  const images = payload.gambarProduk.length > 0 ? payload.gambarProduk : [coverUrl];
+  const coverUrl = payload.coverUrl ?? payload.gambarProduk[0] ?? "";
+  const images =
+    payload.gambarProduk.length > 0
+      ? payload.gambarProduk
+      : coverUrl
+        ? [coverUrl]
+        : [];
   const submissionId = payload.submissionId
     ? await resolveSubmissionId(payload.submissionId)
     : null;
@@ -168,14 +179,16 @@ export async function createBook(req: Request, res: Response) {
       );
     }
 
-    await tx.insert(bookImages).values(
-      images.map((url, index) => ({
-        bookId: book.id,
-        url,
-        urutan: index,
-        isPrimary: index === 0,
-      })),
-    );
+    if (images.length > 0) {
+      await tx.insert(bookImages).values(
+        images.map((url, index) => ({
+          bookId: book.id,
+          url,
+          urutan: index,
+          isPrimary: index === 0,
+        })),
+      );
+    }
 
     if (payload.originalPrice !== undefined && payload.discountLabel !== undefined) {
       await tx.insert(bookDiscounts).values({
@@ -235,7 +248,7 @@ export async function updateBook(req: Request<{ id: string }>, res: Response) {
   if (payload.tinggi !== undefined) updates.tinggi = payload.tinggi;
 
   if (payload.gambarProduk !== undefined) {
-    updates.coverUrl = payload.coverUrl ?? payload.gambarProduk[0] ?? current.coverUrl;
+    updates.coverUrl = payload.coverUrl ?? payload.gambarProduk[0] ?? "";
   } else if (payload.coverUrl !== undefined) {
     updates.coverUrl = payload.coverUrl;
   }
@@ -355,4 +368,15 @@ export async function deleteBook(req: Request<{ id: string }>, res: Response) {
   await db.delete(books).where(eq(books.id, book.id));
 
   res.json({ success: true, message: "Produk berhasil dihapus." });
+}
+
+export async function uploadAdminProductMedia(req: Request, res: Response) {
+  const { files } = req.body as UploadAdminProductMediaInput;
+  const urls = await storeAdminProductImages(files);
+
+  res.status(201).json({
+    success: true,
+    message: "Gambar produk berhasil diunggah.",
+    data: { urls },
+  });
 }

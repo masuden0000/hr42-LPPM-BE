@@ -1,3 +1,4 @@
+import { desc, sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -84,7 +85,10 @@ export const passwordResetTokens = pgTable(
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("password_reset_tokens_email_idx").on(table.email)],
+  (table) => [
+    index("password_reset_tokens_email_idx").on(table.email),
+    index("password_reset_tokens_user_id_idx").on(table.userId),
+  ],
 );
 
 /* -------------------------------------------------------------------------- */
@@ -100,7 +104,10 @@ export const categories = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex("categories_nama_unique").on(table.nama)],
+  (table) => [
+    uniqueIndex("categories_nama_unique").on(table.nama),
+    index("categories_nama_lower_idx").on(sql`lower(${table.nama})`),
+  ],
 );
 
 export const submissions = pgTable(
@@ -123,8 +130,13 @@ export const submissions = pgTable(
   },
   (table) => [
     uniqueIndex("submissions_kode_unique").on(table.kode),
+    index("submissions_user_id_idx").on(table.userId),
     index("submissions_status_idx").on(table.status),
     index("submissions_created_at_idx").on(table.createdAt),
+    index("submissions_judul_karya_trgm_idx").using("gin", table.judulKarya.op("extensions.gin_trgm_ops")),
+    index("submissions_kode_trgm_idx").using("gin", table.kode.op("extensions.gin_trgm_ops")),
+    index("submissions_penulis_trgm_idx").using("gin", table.penulis.op("extensions.gin_trgm_ops")),
+    index("submissions_kategori_trgm_idx").using("gin", table.kategori.op("extensions.gin_trgm_ops")),
   ],
 );
 
@@ -139,6 +151,7 @@ export const submissionAssets = pgTable(
     tipe: varchar("tipe", { length: 32 }).notNull(),
     ukuran: varchar("ukuran", { length: 32 }).notNull(),
     url: text("url"),
+    isPreview: boolean("is_preview").notNull().default(false),
     urutan: integer("urutan").notNull().default(0),
   },
   (table) => [index("submission_assets_submission_id_idx").on(table.submissionId)],
@@ -200,7 +213,11 @@ export const books = pgTable(
     uniqueIndex("books_slug_unique").on(table.slug),
     index("books_status_idx").on(table.status),
     index("books_category_id_idx").on(table.categoryId),
+    index("books_submission_id_idx").on(table.submissionId),
     index("books_created_at_idx").on(table.createdAt),
+    index("books_judul_trgm_idx").using("gin", table.judul.op("extensions.gin_trgm_ops")),
+    index("books_penulis_trgm_idx").using("gin", table.penulis.op("extensions.gin_trgm_ops")),
+    index("books_isbn_trgm_idx").using("gin", table.isbn.op("extensions.gin_trgm_ops")),
   ],
 );
 
@@ -288,6 +305,7 @@ export const cartItems = pgTable(
   (table) => [
     uniqueIndex("cart_items_cart_book_unique").on(table.cartId, table.bookId),
     index("cart_items_cart_id_idx").on(table.cartId),
+    index("cart_items_book_id_idx").on(table.bookId),
   ],
 );
 
@@ -331,8 +349,13 @@ export const orders = pgTable(
   (table) => [
     uniqueIndex("orders_order_number_unique").on(table.orderNumber),
     index("orders_user_id_idx").on(table.userId),
+    index("orders_address_id_idx").on(table.addressId),
     index("orders_status_idx").on(table.status),
     index("orders_created_at_idx").on(table.createdAt),
+    index("orders_order_number_trgm_idx").using("gin", table.orderNumber.op("extensions.gin_trgm_ops")),
+    index("orders_customer_name_trgm_idx").using("gin", table.customerName.op("extensions.gin_trgm_ops")),
+    index("orders_customer_email_trgm_idx").using("gin", table.customerEmail.op("extensions.gin_trgm_ops")),
+    index("orders_recipient_name_trgm_idx").using("gin", table.recipientName.op("extensions.gin_trgm_ops")),
   ],
 );
 
@@ -351,7 +374,10 @@ export const orderItems = pgTable(
     coverUrl: text("cover_url"),
     lineTotal: integer("line_total").notNull(),
   },
-  (table) => [index("order_items_order_id_idx").on(table.orderId)],
+  (table) => [
+    index("order_items_order_id_idx").on(table.orderId),
+    index("order_items_book_id_idx").on(table.bookId),
+  ],
 );
 
 export const payments = pgTable(
@@ -386,7 +412,10 @@ export const orderStatusHistory = pgTable(
     }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("order_status_history_order_id_idx").on(table.orderId)],
+  (table) => [
+    index("order_status_history_order_id_idx").on(table.orderId),
+    index("order_status_history_changed_by_idx").on(table.changedBy),
+  ],
 );
 
 export const shipments = pgTable(
@@ -420,7 +449,7 @@ export const shipmentTrackingEvents = pgTable(
   },
   (table) => [
     index("shipment_tracking_events_shipment_id_idx").on(table.shipmentId),
-    index("shipment_tracking_events_occurred_at_idx").on(table.occurredAt),
+    index("shipment_tracking_events_shipment_occurred_idx").on(table.shipmentId, desc(table.occurredAt)),
   ],
 );
 

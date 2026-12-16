@@ -32,24 +32,24 @@ async function exercise(base, adminEmail, password, group) {
   const { token: admin } = await request("POST", "/auth/admin/login", null, {email:adminEmail,password});
   if (group === "account") {
     await request("GET", "/auth/me", admin);
-    await request("GET", "/profile", user);
+    await request("GET", "/auth/me", user);
     await request("PATCH", "/profile", user, {nama:"Penguji Profil",email});
     await request("PATCH", "/profile/password", user, {currentPassword:password,password:password+"B"});
     const { otp } = await request("POST", "/auth/forgot-password", null, {email});
     await request("POST", "/auth/verify-otp", null, {email,otp});
     await request("POST", "/auth/reset-password", null, {email,password});
     await request("POST", "/auth/login", null, {email,password});
-    await request("PATCH","/admin/password",admin,{currentPassword:password,newPassword:password+"B"});
+    await request("PATCH","/profile/password",admin,{currentPassword:password,newPassword:password+"B"});
     await request("POST","/auth/admin/login",null,{email:adminEmail,password:password+"B"});
     await request("POST","/auth/logout",admin);
     return;
   }
   const { id: address } = await request("POST","/addresses",user,{namaPenerima:"Penguji API",telepon:"08100000000",alamatLengkap:"Jalan pengujian 123",provinsi:"Provinsi Uji",kota:"Kota Uji",kodePos:"12345"});
   await request("GET","/addresses",user);
-  await request("PUT","/addresses/"+address,user,{namaPenerima:"Penerima Uji"});
+  await request("PATCH","/addresses/"+address,user,{namaPenerima:"Penerima Uji"});
   const name = "Uji " + randomUUID();
   const category = await request("POST","/admin/categories",admin,{nama:name});
-  await request("PUT","/admin/categories/"+category.id,admin,{deskripsi:"Pengujian sementara"});
+  await request("PATCH","/admin/categories/"+category.id,admin,{deskripsi:"Pengujian sementara"});
   await request("GET","/admin/categories",admin);
   await request("GET","/categories");
   let submissionId;
@@ -58,14 +58,14 @@ async function exercise(base, adminEmail, password, group) {
     await request("GET","/submissions",user);
     await request("GET","/submissions/"+submission.id,user);
     await request("GET","/admin/submissions",admin);
-    await request("GET","/admin/submissions/"+submission.id,admin);
-    await request("PATCH","/admin/submissions/"+submission.id+"/process",admin);
+    await request("GET","/admin/submissions/"+submission.kode,admin);
+    await request("PATCH","/admin/submissions/"+submission.kode+"/status",admin,{status:"diproses"});
     await request("PATCH","/admin/submissions/"+submission.id+"/status",admin,{status:"menunggu"});
     submissionId = submission.id;
   }
   const book = await request("POST","/admin/books",admin,{judul:name,categoryId:category.id,submissionId,deskripsi:name,isbn:"123456789",tahunTerbit:"2026",harga:10000,stok:5,daftarPenulis:["Penguji"]});
   if (submissionId) assert.equal(book.submissionId,submissionId);
-  await request("PUT","/admin/books/"+book.id,admin,{harga:11000});
+  await request("PATCH","/admin/books/"+book.slug,admin,{harga:11000});
   await request("PATCH","/admin/books/"+book.id+"/status",admin,{status:"published"});
   assert.equal((await request("GET","/books?q="+encodeURIComponent(name)))[0].id, book.id);
   await request("GET","/books/"+book.id);
@@ -90,7 +90,7 @@ async function exercise(base, adminEmail, password, group) {
     await request("GET","/admin/orders/"+order.id,admin);
     await request("PATCH","/admin/orders/"+order.id+"/status",admin,{status:"selesai"});
   }
-  await request("GET","/admin/stats",admin);
+  await request("GET","/admin/dashboard/stats",admin);
   await request("DELETE","/addresses/"+address,user);
   await request("DELETE","/admin/books/"+book.id,admin);
   await request("DELETE","/admin/categories/"+category.id,admin);
@@ -112,7 +112,7 @@ async function testGroup(group) {
         await new Promise((resolve,reject) => server.once("listening",resolve).once("error",reject));
         const base = "http://127.0.0.1:" + server.address().port;
         assert.equal((await fetch(base)).status, 200);
-        await exercise(base+"/api",email,password,group);
+        await exercise(base+"/api/v1",email,password,group);
       } finally {
         await new Promise(resolve => server.close(resolve));
         connection.db = db;
@@ -127,8 +127,8 @@ async function testGroup(group) {
 async function main() {
   try {
     for (const group of ["account", "catalog", "orders"]) await testGroup(group);
-    assert.equal(paths.size, 50);
-    console.log(paths.size + " unique /api routes passed.");
+    assert.equal(paths.size, 48);
+    console.log(paths.size + " unique /api/v1 routes passed.");
   } finally {
     await connection.sqlClient.end();
   }

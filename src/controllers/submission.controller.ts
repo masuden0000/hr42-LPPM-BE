@@ -8,29 +8,34 @@ import {
   ilike,
   lte,
   or,
+  sql,
   type SQL,
 } from "drizzle-orm";
 import type { Request, Response } from "express";
 
 import { db } from "../db";
 import {
+  categories,
   submissionAssets,
   submissionAuthors,
   submissionKeywords,
   submissions,
   type SubmissionRow,
 } from "../db/schema";
-import { endOfDay, isUuid, startOfDay } from "../lib/helpers";
+import { endOfDay, formatDateId, isUuid, startOfDay } from "../lib/helpers";
 import { HttpError } from "../lib/http-error";
 import { getPagination, paginationMeta } from "../lib/pagination";
 import { serializeSubmissions } from "../lib/serializers";
+import { submissionEvents } from "../lib/submission-events";
+import { storeSubmissionMediaFiles } from "../lib/submission-media";
 import type {
   CreateSubmissionInput,
+  PublicSubmissionInput,
   SubmissionListQuery,
   UpdateSubmissionStatusInput,
 } from "../validators/schemas.js";
 
-async function generateSubmissionCode(): Promise<string> {
+export async function generateSubmissionCode(): Promise<string> {
   const year = new Date().getFullYear();
 
   for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -47,6 +52,114 @@ async function generateSubmissionCode(): Promise<string> {
   }
 
   return `PUB-${year}-${Date.now()}`;
+}
+
+export interface InsertSubmissionRecordParams {
+  kode?: string;
+  userId?: string | null;
+  judulKarya: string;
+  kategori: string;
+  penulis?: string;
+  daftarPenulis: string[];
+  isbn?: string | null;
+  tahunTerbit?: string | null;
+  harga?: number | null;
+  deskripsi: string;
+  kataKunci: string[];
+  aset: Array<{ nama: string; tipe: string; ukuran: string; url?: string; isPreview?: boolean }>;
+  createdAt?: Date;
+}
+
+export async function insertSubmissionRecord(params: InsertSubmissionRecordParams) {
+  const authors =
+    params.daftarPenulis.length > 0
+      ? params.daftarPenulis
+      : params.penulis
+        ? [params.penulis]
+        : [];
+  const primaryAuthor = params.penulis ?? authors[0] ?? null;
+  const kode = params.kode ?? (await generateSubmissionCode());
+
+  const created = await db.transaction(async (tx) => {
+    const [submission] = await tx
+      .insert(submissions)
+      .values({
+        kode,
+        userId: params.userId ?? null,
+        judulKarya: params.judulKarya,
+        kategori: params.kategori,
+        penulis: primaryAuthor,
+        status: "menunggu",
+        isbn: params.isbn ?? null,
+        tahunTerbit: params.tahunTerbit ?? null,
+        harga: params.harga ?? null,
+        deskripsi: params.deskripsi,
+        ...(params.createdAt ? { createdAt: params.createdAt } : {}),
+      })
+      .returning();
+
+    if (authors.length > 0) {
+      await tx.insert(submissionAuthors).values(
+        authors.map((nama, index) => ({
+          submissionId: submission.id,
+          nama,
+          urutan: index,
+        })),
+      );
+    }
+
+    if (params.kataKunci.length > 0) {
+      await tx.insert(submissionKeywords).values(
+        params.kataKunci.map((kataKunci) => ({
+          submissionId: submission.id,
+          kataKunci,
+        })),
+      );
+    }
+
+    if (params.aset.length > 0) {
+      await tx.insert(submissionAssets).values(
+        params.aset.map((asset, index) => ({
+          submissionId: submission.id,
+          nama: asset.nama,
+          tipe: asset.tipe,
+          ukuran: asset.ukuran,
+          url: asset.url ?? null,
+          isPreview: Boolean(asset.isPreview),
+          urutan: index,
+        })),
+      );
+    }
+
+    return submission;
+  });
+
+  const serialized = {
+    id: created.id,
+    kode: created.kode,
+    judulKarya: created.judulKarya,
+    kategori: created.kategori,
+    tanggalPengajuan: formatDateId(created.createdAt),
+    createdAt: created.createdAt,
+    penulis: created.penulis ?? authors[0],
+    status: created.status,
+    isbn: created.isbn ?? undefined,
+    tahunTerbit: created.tahunTerbit ?? undefined,
+    harga: created.harga ?? undefined,
+    deskripsi: created.deskripsi ?? undefined,
+    kataKunci: params.kataKunci,
+    daftarPenulis: authors,
+    aset: params.aset,
+    processedAt: created.processedAt,
+  };
+
+  submissionEvents.emitCreated({
+    id: serialized.id,
+    kode: serialized.kode,
+    judulKarya: serialized.judulKarya,
+    createdAt: serialized.createdAt,
+  });
+  return serialized;
 }
 
 async function requireSubmissionByIdentifier(identifier: string) {
@@ -68,73 +181,88 @@ async function requireSubmissionByIdentifier(identifier: string) {
 export async function createSubmission(req: Request, res: Response) {
   const input = req.body as CreateSubmissionInput;
   const user = req.user!;
-  const authors =
-    input.daftarPenulis.length > 0
-      ? input.daftarPenulis
-      : input.penulis
-        ? [input.penulis]
-        : [];
-  const primaryAuthor = input.penulis ?? authors[0] ?? null;
-  const kode = await generateSubmissionCode();
 
-  const created = await db.transaction(async (tx) => {
-    const [submission] = await tx
-      .insert(submissions)
-      .values({
-        kode,
-        userId: user.id,
-        judulKarya: input.judulKarya,
-        kategori: input.kategori,
-        penulis: primaryAuthor,
-        status: "menunggu",
-        isbn: input.isbn ?? null,
-        tahunTerbit: input.tahunTerbit ?? null,
-        harga: input.harga ?? null,
-        deskripsi: input.deskripsi,
-      })
-      .returning();
-
-    if (authors.length > 0) {
-      await tx.insert(submissionAuthors).values(
-        authors.map((nama, index) => ({
-          submissionId: submission.id,
-          nama,
-          urutan: index,
-        })),
-      );
-    }
-
-    if (input.kataKunci.length > 0) {
-      await tx.insert(submissionKeywords).values(
-        input.kataKunci.map((kataKunci) => ({
-          submissionId: submission.id,
-          kataKunci,
-        })),
-      );
-    }
-
-    if (input.aset.length > 0) {
-      await tx.insert(submissionAssets).values(
-        input.aset.map((asset, index) => ({
-          submissionId: submission.id,
-          nama: asset.nama,
-          tipe: asset.tipe,
-          ukuran: asset.ukuran,
-          url: asset.url ?? null,
-          urutan: index,
-        })),
-      );
-    }
-
-    return submission;
+  const serialized = await insertSubmissionRecord({
+    userId: user.id,
+    judulKarya: input.judulKarya,
+    kategori: input.kategori,
+    penulis: input.penulis,
+    daftarPenulis: input.daftarPenulis,
+    isbn: input.isbn ?? null,
+    tahunTerbit: input.tahunTerbit ?? null,
+    harga: input.harga ?? null,
+    deskripsi: input.deskripsi,
+    kataKunci: input.kataKunci,
+    aset: input.aset,
   });
-
-  const [serialized] = await serializeSubmissions([created]);
 
   res.status(201).json({
     success: true,
     message: "Pengajuan publikasi berhasil dikirim.",
     data: serialized,
+  });
+}
+
+export async function createPublicSubmission(req: Request, res: Response) {
+  const input = req.body as PublicSubmissionInput;
+
+  const [[matchedCategory], kode] = await Promise.all([
+    db
+      .select({ nama: categories.nama })
+      .from(categories)
+      .where(sql`lower(${categories.nama}) = ${input.kategori.trim().toLowerCase()}`)
+      .limit(1),
+    generateSubmissionCode(),
+  ]);
+
+  if (!matchedCategory) {
+    throw new HttpError(422, "Kategori tidak ditemukan di daftar kategori aktif.");
+  }
+
+  const uploadedAssets = await storeSubmissionMediaFiles(kode, input.files);
+
+  const serialized = await insertSubmissionRecord({
+    kode,
+    userId: null,
+    judulKarya: input.judulKarya,
+    kategori: matchedCategory.nama,
+    penulis: input.penulis,
+    daftarPenulis: input.daftarPenulis,
+    isbn: input.isbn ?? null,
+    tahunTerbit: input.tahunTerbit ?? null,
+    harga: input.harga ?? null,
+    deskripsi: input.deskripsi,
+    kataKunci: input.kataKunci,
+    aset: uploadedAssets,
+  });
+
+  res.status(201).json({
+    success: true,
+    message: "Pengajuan publikasi berhasil dikirim.",
+    data: serialized,
+  });
+}
+
+export function streamAdminSubmissions(req: Request, res: Response) {
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  res.write(`event: connected\ndata: ${JSON.stringify({ timestamp: new Date().toISOString() })}\n\n`);
+
+  const unsubscribe = submissionEvents.onCreated((payload) => {
+    res.write(`event: submission-created\ndata: ${JSON.stringify(payload)}\n\n`);
+  });
+
+  const heartbeat = setInterval(() => {
+    res.write(`: ping\n\n`);
+  }, 25_000);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    unsubscribe();
   });
 }
 
@@ -177,18 +305,16 @@ async function listSubmissions(
 
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const [{ value: total }] = await db
-    .select({ value: count() })
-    .from(submissions)
-    .where(where);
-
-  const rows = await db
-    .select()
-    .from(submissions)
-    .where(where)
-    .orderBy(desc(submissions.createdAt))
-    .limit(limit)
-    .offset(offset);
+  const [[{ value: total }], rows] = await Promise.all([
+    db.select({ value: count() }).from(submissions).where(where),
+    db
+      .select()
+      .from(submissions)
+      .where(where)
+      .orderBy(desc(submissions.createdAt))
+      .limit(limit)
+      .offset(offset),
+  ]);
 
   res.json({
     success: true,
@@ -253,18 +379,6 @@ export async function updateSubmissionStatus(req: Request<{ id: string }>, res: 
   res.json({
     success: true,
     message: "Status pengajuan berhasil diperbarui.",
-    data: serialized,
-  });
-}
-
-export async function processSubmission(req: Request<{ id: string }>, res: Response) {
-  const submission = await requireSubmissionByIdentifier(req.params.id);
-  const updated = await setSubmissionStatus(submission, "diproses");
-  const [serialized] = await serializeSubmissions([updated]);
-
-  res.json({
-    success: true,
-    message: "Pengajuan berhasil diproses.",
     data: serialized,
   });
 }

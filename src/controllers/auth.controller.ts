@@ -10,6 +10,7 @@ import { HttpError } from "../lib/http-error";
 import { signAuthToken } from "../lib/jwt";
 import { hashPassword, verifyPassword } from "../lib/password";
 import { serializeAddress } from "../lib/serializers";
+import { invalidateAuthUserCache, primeAuthUserCache } from "../middleware/auth.js";
 import type {
   ForgotPasswordInput,
   LoginInput,
@@ -77,6 +78,8 @@ export async function register(req: Request, res: Response) {
     })
     .returning();
 
+  primeAuthUserCache(user);
+
   res.status(201).json({
     success: true,
     message: "Akun berhasil dibuat.",
@@ -96,6 +99,8 @@ export async function login(req: Request, res: Response) {
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     throw new HttpError(401, "Email atau kata sandi salah.");
   }
+
+  primeAuthUserCache(user);
 
   res.json({
     success: true,
@@ -121,6 +126,8 @@ export async function loginAdmin(req: Request, res: Response) {
     throw new HttpError(403, "Akses ditolak: akun tidak memiliki hak akses admin.");
   }
 
+  primeAuthUserCache(user);
+
   res.json({
     success: true,
     message: "Login admin berhasil.",
@@ -137,20 +144,32 @@ export async function logout(_req: Request, res: Response) {
 }
 
 export async function me(req: Request, res: Response) {
-  const [user] = await db
-    .select()
-    .from(users)
-    .where(eq(users.id, req.user!.id))
-    .limit(1);
+  const [[user], addressRows] = await Promise.all([
+    db.select().from(users).where(eq(users.id, req.user!.id)).limit(1),
+    db
+      .select()
+      .from(addresses)
+      .where(eq(addresses.userId, req.user!.id))
+      .orderBy(addresses.createdAt),
+  ]);
 
   if (!user) {
     throw new HttpError(404, "Pengguna tidak ditemukan.");
   }
 
+  primeAuthUserCache(user);
+
   res.json({
     success: true,
     message: "Profil pengguna berhasil diambil.",
-    data: await toPublicUser(user),
+    data: {
+      id: user.id,
+      nama: user.nama,
+      email: user.email,
+      role: user.role,
+      alamatList: addressRows.map(serializeAddress),
+      createdAt: user.createdAt,
+    },
   });
 }
 
@@ -273,6 +292,8 @@ export async function resetPassword(req: Request, res: Response) {
       .set({ consumedAt: new Date() })
       .where(eq(passwordResetTokens.id, token.id));
   });
+
+  invalidateAuthUserCache(token.userId);
 
   res.json({ success: true, message: "Kata sandi berhasil diperbarui." });
 }

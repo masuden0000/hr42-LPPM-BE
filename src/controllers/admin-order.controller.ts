@@ -62,18 +62,16 @@ export async function listAdminOrders(req: Request, res: Response) {
 
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const [{ value: total }] = await db
-    .select({ value: count() })
-    .from(orders)
-    .where(where);
-
-  const rows = await db
-    .select()
-    .from(orders)
-    .where(where)
-    .orderBy(desc(orders.createdAt))
-    .limit(limit)
-    .offset(offset);
+  const [[{ value: total }], rows] = await Promise.all([
+    db.select({ value: count() }).from(orders).where(where),
+    db
+      .select()
+      .from(orders)
+      .where(where)
+      .orderBy(desc(orders.createdAt))
+      .limit(limit)
+      .offset(offset),
+  ]);
 
   res.json({
     success: true,
@@ -140,37 +138,39 @@ export async function updateOrderStatus(req: Request<{ id: string }>, res: Respo
 }
 
 export async function getAdminStats(_req: Request, res: Response) {
-  const [orderStats, revenueStats, bookStats, userStats, submissionStats, lowStockStats] =
-    await Promise.all([
-      db.select({ value: count() }).from(orders),
-      db
-        .select({ value: sum(orders.total) })
-        .from(orders)
-        .where(
-          inArray(orders.status, [
-            "paid",
-            "menunggu_pengiriman",
-            "sedang_dikirim",
-            "selesai",
-          ]),
-        ),
-      db.select({ value: count() }).from(books),
-      db.select({ value: count() }).from(users),
-      db
-        .select({ value: count() })
-        .from(submissions)
-        .where(eq(submissions.status, "menunggu")),
-      db
-        .select({ value: count() })
-        .from(books)
-        .where(and(eq(books.status, "published"), lte(books.stok, 5))),
-    ]);
-
-  const recentOrders = await db
-    .select()
-    .from(orders)
-    .orderBy(desc(orders.createdAt))
-    .limit(5);
+  const [
+    orderStats,
+    revenueStats,
+    bookStats,
+    userStats,
+    submissionStats,
+    lowStockStats,
+    recentOrders,
+  ] = await Promise.all([
+    db.select({ value: count() }).from(orders),
+    db
+      .select({ value: sum(orders.total) })
+      .from(orders)
+      .where(
+        inArray(orders.status, [
+          "paid",
+          "menunggu_pengiriman",
+          "sedang_dikirim",
+          "selesai",
+        ]),
+      ),
+    db.select({ value: count() }).from(books),
+    db.select({ value: count() }).from(users),
+    db
+      .select({ value: count() })
+      .from(submissions)
+      .where(eq(submissions.status, "menunggu")),
+    db
+      .select({ value: count() })
+      .from(books)
+      .where(and(eq(books.status, "published"), lte(books.stok, 5))),
+    db.select().from(orders).orderBy(desc(orders.createdAt)).limit(5),
+  ]);
 
   res.json({
     success: true,

@@ -38,11 +38,19 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL is not set");
 }
 
+const configuredPoolMax = Number(process.env.DATABASE_POOL_MAX);
+const poolMax =
+  Number.isFinite(configuredPoolMax) && configuredPoolMax > 0
+    ? configuredPoolMax
+    : process.env.NODE_ENV === "production"
+      ? 10
+      : 5;
+
 export const sqlClient = postgres(databaseUrl, {
   prepare: false,
-  max: process.env.NODE_ENV === "production" ? 10 : 1,
+  max: poolMax,
   idle_timeout: 20,
-  connect_timeout: 15,
+  connect_timeout: 30,
   ssl: process.env.DATABASE_SSL ? "require" : false,
 });
 
