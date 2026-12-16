@@ -28,14 +28,7 @@ const ALLOWED_PRODUCT_IMAGE_MIME_TYPES = new Set([
   "image/png",
   "image/webp",
 ]);
-const ALLOWED_MIME_TYPES = new Set([
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-]);
+const ALLOWED_PREVIEW_MIME_TYPES = new Set(["application/pdf"]);
 
 function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "—";
@@ -164,10 +157,17 @@ export async function storeSubmissionMediaFiles(
     const safeName = sanitizeFilename(file.filename);
     const mimeType = file.mimeType.trim().toLowerCase() || "application/octet-stream";
 
-    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+    if (file.isPreview) {
+      if (!ALLOWED_PREVIEW_MIME_TYPES.has(mimeType)) {
+        throw new HttpError(
+          422,
+          `Dokumen preview "${file.filename}" (${mimeType}) wajib berformat PDF.`,
+        );
+      }
+    } else if (!ALLOWED_PRODUCT_IMAGE_MIME_TYPES.has(mimeType)) {
       throw new HttpError(
         422,
-        `Tipe file "${file.filename}" (${mimeType}) tidak didukung. Gunakan PDF, DOC/DOCX, JPG, PNG, atau WEBP.`,
+        `Gambar produk "${file.filename}" (${mimeType}) harus berformat JPG, PNG, atau WEBP.`,
       );
     }
 
@@ -327,10 +327,10 @@ export async function storeAdminProductPreviewFile(file: {
   const safeName = sanitizeFilename(file.filename);
   const mimeType = file.mimeType.trim().toLowerCase() || "application/octet-stream";
 
-  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+  if (!ALLOWED_PREVIEW_MIME_TYPES.has(mimeType)) {
     throw new HttpError(
       422,
-      `Format dokumen "${file.filename}" tidak didukung. Gunakan PDF, DOC, DOCX, JPG, PNG, atau WEBP.`,
+      `Format dokumen preview "${file.filename}" (${mimeType}) wajib PDF.`,
     );
   }
 

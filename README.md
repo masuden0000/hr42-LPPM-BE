@@ -76,9 +76,9 @@ Contoh respons `GET /api/v1/health`:
 - **Produk & dokumen preview:** Buku (`books`) memiliki relasi kategori, daftar penulis (`book_authors`), kata kunci (`book_keywords`), galeri gambar (`book_images`), diskon (`book_discounts`), `stok`, referensi opsional `submission_id`, serta metadata dokumen preview (`preview_url`, `preview_nama`, `preview_tipe`, `preview_ukuran` → `previewDokumen` di JSON). Status produk adalah `draft`, `published`, atau `archived`.
 - **Unggahan media (`src/lib/submission-media.ts`):**
   - Parser JSON default dibatasi `2mb`. Tiga route unggahan dilewatkan dari limit `2mb` di `src/app.ts`:
-    1. `POST /api/v1/submissions/public` (`35mb` JSON, maks. 15 file, maks. `25 MB`/file, `PDF/DOC/DOCX/JPG/PNG/WEBP`) → bucket `pengajuan-media/<kode>/*` dengan pembeda `isPreview`.
+    1. `POST /api/v1/submissions/public` (`35mb` JSON, maks. 15 file, maks. `25 MB`/file: `isPreview: true` **khusus `PDF`**, sedangkan gambar produk `isPreview: false` **khusus `JPG/PNG/WEBP`**) → bucket `pengajuan-media/<kode>/*`.
     2. `POST /api/v1/admin/uploads/product-images` (`25mb` JSON, maks. 10 gambar, maks. `5 MB`/gambar, `JPG/PNG/WEBP`) → bucket `produk-media/<YYYY-MM-DD>/*`.
-    3. `POST /api/v1/admin/uploads/product-preview` (`36mb` JSON, 1 dokumen maks. `25 MB`, `PDF/DOC/DOCX/JPG/PNG/WEBP`) → bucket `produk-media/previews/<YYYY-MM-DD>/*`.
+    3. `POST /api/v1/admin/uploads/product-preview` (`36mb` JSON, 1 dokumen maks. `25 MB`, **khusus `PDF`**) → bucket `produk-media/previews/<YYYY-MM-DD>/*`.
   - Di production, `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` wajib tersedia; fallback ke folder lokal `uploads/` hanya diizinkan pada non-production.
 - **Pesanan & rekonsiliasi biaya:** Pesanan menyimpan snapshot item, alamat penerima, `subtotal`, `shippingFee`, `adminFee`, `discountAmount`, `total`, status pembayaran, dan riwayat pengiriman (`shipments` + `shipment_tracking_events`).
 
