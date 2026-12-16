@@ -59,8 +59,8 @@ Seluruh path berikut diawali **`/api/v1`**:
 | Pesanan pembeli | `GET/POST /orders`, `GET /orders/:id` (`orderNumber` atau UUID), `POST /orders/:id/pay` |
 | Pengajuan | `POST /submissions/public` (publik tanpa login); `POST/GET /submissions`, `GET /submissions/:id` (`kode` atau UUID, butuh login) |
 | Admin unggahan media | `POST /admin/uploads/product-images`, `POST /admin/uploads/product-preview` |
-| Admin produk | `GET/POST /admin/books`, `GET/PATCH/DELETE /admin/books/:id` (`slug` atau UUID), `PATCH /admin/books/:id/status` |
-| Admin kategori | `GET/POST /admin/categories`, `PATCH/DELETE /admin/categories/:id` |
+| Admin produk | `GET/POST /admin/books`, `PATCH /admin/books/bulk-discount`, `GET/PATCH/DELETE /admin/books/:id` (`slug` atau UUID), `PATCH /admin/books/:id/status` |
+| Admin kategori | `GET/POST /admin/categories`, `POST /admin/categories/bulk-delete`, `PATCH/DELETE /admin/categories/:id` |
 | Admin pesanan & statistik | `GET /admin/orders`, `GET /admin/orders/:id` (`orderNumber` atau UUID), `PATCH /admin/orders/:id/status`, `GET /admin/dashboard/stats` |
 | Admin pengajuan | `GET /admin/submissions/stream` (SSE), `GET /admin/submissions`, `GET /admin/submissions/:id` (`kode` atau UUID), `PATCH /admin/submissions/:id/status` |
 

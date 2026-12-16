@@ -23,6 +23,7 @@ import { serializeBooks } from "../lib/serializers";
 import { storeAdminProductImages, storeAdminProductPreviewFile } from "../lib/submission-media";
 import type {
   BookListQuery,
+  BulkDiscountBooksInput,
   CreateBookInput,
   UpdateBookInput,
   UpdateBookStatusInput,
@@ -124,6 +125,13 @@ export async function createBook(req: Request, res: Response) {
     (payload.originalPrice === undefined && payload.discountLabel !== undefined)
   ) {
     throw new HttpError(422, "originalPrice dan discountLabel harus dikirim bersamaan.");
+  }
+
+  if (payload.originalPrice !== undefined && payload.originalPrice <= payload.harga) {
+    throw new HttpError(
+      422,
+      "Harga sebelum diskon harus lebih besar dari harga jual setelah diskon.",
+    );
   }
 
   const categoryId = await resolveCategoryId(payload.categoryId, payload.kategori);
@@ -268,14 +276,39 @@ export async function updateBook(req: Request<{ id: string }>, res: Response) {
     updates.previewUkuran = payload.previewDokumen?.ukuran ?? null;
   }
 
-  if (
-    (payload.originalPrice !== undefined && payload.discountLabel === undefined) ||
-    (payload.originalPrice === undefined && payload.discountLabel !== undefined)
-  ) {
-    throw new HttpError(
-      422,
-      "originalPrice dan discountLabel harus dikirim bersamaan.",
-    );
+  const hasOriginal = payload.originalPrice !== undefined;
+  const hasLabel = payload.discountLabel !== undefined;
+  let discountAction: "none" | "upsert" | "delete" = "none";
+
+  if (hasOriginal || hasLabel) {
+    if (!hasOriginal || !hasLabel) {
+      throw new HttpError(
+        422,
+        "originalPrice dan discountLabel harus dikirim bersamaan atau sama-sama null.",
+      );
+    }
+    if (payload.originalPrice === null && payload.discountLabel === null) {
+      discountAction = "delete";
+    } else if (
+      payload.originalPrice !== null &&
+      payload.originalPrice !== undefined &&
+      payload.discountLabel !== null &&
+      payload.discountLabel !== undefined
+    ) {
+      const effectiveHarga = payload.harga ?? current.harga;
+      if (payload.originalPrice <= effectiveHarga) {
+        throw new HttpError(
+          422,
+          "Harga sebelum diskon harus lebih besar dari harga jual setelah diskon.",
+        );
+      }
+      discountAction = "upsert";
+    } else {
+      throw new HttpError(
+        422,
+        "originalPrice dan discountLabel harus sama-sama diisi atau sama-sama null.",
+      );
+    }
   }
 
   const updated = await db.transaction(async (tx) => {
@@ -324,7 +357,15 @@ export async function updateBook(req: Request<{ id: string }>, res: Response) {
       }
     }
 
-    if (payload.originalPrice !== undefined && payload.discountLabel !== undefined) {
+    if (discountAction === "delete") {
+      await tx.delete(bookDiscounts).where(eq(bookDiscounts.bookId, book.id));
+    } else if (
+      discountAction === "upsert" &&
+      payload.originalPrice !== null &&
+      payload.originalPrice !== undefined &&
+      payload.discountLabel !== null &&
+      payload.discountLabel !== undefined
+    ) {
       await tx
         .insert(bookDiscounts)
         .values({
@@ -369,6 +410,98 @@ export async function updateBookStatus(req: Request<{ id: string }>, res: Respon
   res.json({
     success: true,
     message: `Status produk diubah menjadi ${status}.`,
+    data: serialized,
+  });
+}
+
+export async function bulkDiscountBooks(req: Request, res: Response) {
+  const payload = req.body as BulkDiscountBooksInput;
+  const uniqueIds = [...new Set(payload.bookIds)];
+
+  const [foundBooks, existingDiscounts] = await Promise.all([
+    db.select().from(books).where(inArray(books.id, uniqueIds)),
+    db.select().from(bookDiscounts).where(inArray(bookDiscounts.bookId, uniqueIds)),
+  ]);
+
+  if (foundBooks.length !== uniqueIds.length) {
+    throw new HttpError(404, "Sebagian atau seluruh produk yang dipilih tidak ditemukan.");
+  }
+
+  const discountMap = new Map(existingDiscounts.map((row) => [row.bookId, row]));
+  const now = new Date();
+
+  const updatedBooks = await db.transaction(async (tx) => {
+    if (payload.action === "remove") {
+      await Promise.all(
+        foundBooks.map(async (book) => {
+          const existing = discountMap.get(book.id);
+          if (existing && existing.originalPrice > book.harga) {
+            await tx
+              .update(books)
+              .set({ harga: existing.originalPrice, updatedAt: now })
+              .where(eq(books.id, book.id));
+          }
+        }),
+      );
+      await tx.delete(bookDiscounts).where(inArray(bookDiscounts.bookId, uniqueIds));
+    } else {
+      const pct = payload.discountPercent!;
+      const discountLabel = `Diskon ${pct}%`;
+
+      for (const book of foundBooks) {
+        const existing = discountMap.get(book.id);
+        const baseOriginalPrice =
+          existing && existing.originalPrice > book.harga ? existing.originalPrice : book.harga;
+
+        if (baseOriginalPrice <= 0) {
+          throw new HttpError(
+            422,
+            `Harga produk "${book.judul}" harus lebih besar dari 0 untuk diberi diskon.`,
+          );
+        }
+
+        const discountedHarga = Math.max(0, Math.round(baseOriginalPrice * (1 - pct / 100)));
+        if (discountedHarga >= baseOriginalPrice) {
+          throw new HttpError(
+            422,
+            `Persentase diskon terlalu kecil untuk produk "${book.judul}".`,
+          );
+        }
+
+        await tx
+          .update(books)
+          .set({ harga: discountedHarga, updatedAt: now })
+          .where(eq(books.id, book.id));
+
+        await tx
+          .insert(bookDiscounts)
+          .values({
+            bookId: book.id,
+            originalPrice: baseOriginalPrice,
+            discountLabel,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: bookDiscounts.bookId,
+            set: {
+              originalPrice: baseOriginalPrice,
+              discountLabel,
+              updatedAt: now,
+            },
+          });
+      }
+    }
+
+    return tx.select().from(books).where(inArray(books.id, uniqueIds));
+  });
+
+  const serialized = await serializeBooks(updatedBooks);
+  res.json({
+    success: true,
+    message:
+      payload.action === "remove"
+        ? `Diskon untuk ${serialized.length} produk berhasil dihapus.`
+        : `Diskon ${payload.discountPercent}% berhasil diterapkan ke ${serialized.length} produk.`,
     data: serialized,
   });
 }

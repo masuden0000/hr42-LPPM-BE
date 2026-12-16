@@ -207,13 +207,32 @@ export const updateBookSchema = z.object({
   daftarPenulis: z.array(z.string().trim().min(1)).min(1).optional(),
   gambarProduk: z.array(z.string().trim().min(1)).optional(),
   previewDokumen: previewDocumentSchema.nullable().optional(),
-  originalPrice: z.coerce.number().int().nonnegative().optional(),
-  discountLabel: z.string().trim().min(1).max(80).optional(),
+  originalPrice: z.coerce.number().int().nonnegative().nullable().optional(),
+  discountLabel: z.string().trim().min(1).max(80).nullable().optional(),
 });
 
 export const updateBookStatusSchema = z.object({
   status: z.enum(PRODUCT_STATUS_VALUES),
 });
+
+export const bulkDiscountBooksSchema = z
+  .object({
+    bookIds: z
+      .array(z.string().uuid("ID buku tidak valid."))
+      .min(1, "Pilih minimal satu produk.")
+      .max(100),
+    action: z.enum(["apply", "remove"]).default("apply"),
+    discountPercent: z.coerce
+      .number()
+      .int()
+      .min(1, "Persentase diskon minimal 1%.")
+      .max(99, "Persentase diskon maksimal 99%.")
+      .optional(),
+  })
+  .refine((val) => val.action === "remove" || val.discountPercent !== undefined, {
+    message: "Persentase diskon wajib diisi.",
+    path: ["discountPercent"],
+  });
 
 /* -------------------------------------------------------------------------- */
 /* Categories                                                                 */
@@ -225,6 +244,13 @@ export const categoryPayloadSchema = z.object({
 });
 
 export const updateCategorySchema = categoryPayloadSchema.partial();
+
+export const bulkDeleteCategoriesSchema = z.object({
+  ids: z
+    .array(z.string().uuid("ID kategori tidak valid."))
+    .min(1, "Pilih minimal satu kategori.")
+    .max(100),
+});
 
 /* -------------------------------------------------------------------------- */
 /* Cart                                                                       */
@@ -395,8 +421,10 @@ export type BookListQuery = z.infer<typeof bookListQuerySchema>;
 export type CreateBookInput = z.infer<typeof createBookSchema>;
 export type UpdateBookInput = z.infer<typeof updateBookSchema>;
 export type UpdateBookStatusInput = z.infer<typeof updateBookStatusSchema>;
+export type BulkDiscountBooksInput = z.infer<typeof bulkDiscountBooksSchema>;
 export type CategoryPayloadInput = z.infer<typeof categoryPayloadSchema>;
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
+export type BulkDeleteCategoriesInput = z.infer<typeof bulkDeleteCategoriesSchema>;
 export type AddCartItemInput = z.infer<typeof addCartItemSchema>;
 export type UpdateCartItemInput = z.infer<typeof updateCartItemSchema>;
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;

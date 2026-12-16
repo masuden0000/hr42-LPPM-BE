@@ -1,10 +1,14 @@
-import { and, asc, count, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Request, Response } from "express";
 
 import { db } from "../db";
 import { books, categories } from "../db/schema";
 import { HttpError } from "../lib/http-error";
-import type { CategoryPayloadInput, UpdateCategoryInput } from "../validators/schemas.js";
+import type {
+  BulkDeleteCategoriesInput,
+  CategoryPayloadInput,
+  UpdateCategoryInput,
+} from "../validators/schemas.js";
 
 export async function listAdminCategories(_req: Request, res: Response) {
   const rows = await db
@@ -131,4 +135,51 @@ export async function deleteCategory(req: Request<{ id: string }>, res: Response
   await db.delete(categories).where(eq(categories.id, id));
 
   res.json({ success: true, message: "Kategori berhasil dihapus." });
+}
+
+export async function bulkDeleteCategories(req: Request, res: Response) {
+  const { ids } = req.body as BulkDeleteCategoriesInput;
+  const uniqueIds = [...new Set(ids)];
+
+  const [foundCategories, usageRows] = await Promise.all([
+    db.select().from(categories).where(inArray(categories.id, uniqueIds)),
+    db
+      .select({
+        categoryId: books.categoryId,
+        total: count(books.id),
+      })
+      .from(books)
+      .where(inArray(books.categoryId, uniqueIds))
+      .groupBy(books.categoryId),
+  ]);
+
+  if (foundCategories.length === 0) {
+    throw new HttpError(404, "Kategori yang dipilih tidak ditemukan.");
+  }
+
+  const usageMap = new Map(
+    usageRows
+      .filter((row): row is { categoryId: string; total: number } => Boolean(row.categoryId))
+      .map((row) => [row.categoryId, Number(row.total)]),
+  );
+
+  const inUseNames = foundCategories
+    .filter((cat) => (usageMap.get(cat.id) ?? 0) > 0)
+    .map((cat) => cat.nama);
+
+  if (inUseNames.length > 0) {
+    throw new HttpError(
+      400,
+      `Kategori berikut sedang digunakan oleh produk katalog: ${inUseNames.join(", ")}.`,
+    );
+  }
+
+  const deletableIds = foundCategories.map((cat) => cat.id);
+  await db.delete(categories).where(inArray(categories.id, deletableIds));
+
+  res.json({
+    success: true,
+    message: `${deletableIds.length} kategori berhasil dihapus.`,
+    data: { deletedIds: deletableIds },
+  });
 }

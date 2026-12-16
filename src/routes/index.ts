@@ -19,6 +19,8 @@ import {
   adminOrderListQuerySchema,
   bookIdParamSchema,
   bookListQuerySchema,
+  bulkDeleteCategoriesSchema,
+  bulkDiscountBooksSchema,
   categoryPayloadSchema,
   createBookSchema,
   createOrderSchema,
@@ -255,6 +257,11 @@ adminRouter.get(
   validate({ query: adminBookListQuerySchema }),
   asyncHandler(adminCatalogController.listAdminBooks),
 );
+adminRouter.patch(
+  "/books/bulk-discount",
+  validate({ body: bulkDiscountBooksSchema }),
+  asyncHandler(adminCatalogController.bulkDiscountBooks),
+);
 adminRouter.get(
   "/books/:id",
   validate({ params: idParamSchema }),
@@ -289,6 +296,11 @@ adminRouter.post(
   "/categories",
   validate({ body: categoryPayloadSchema }),
   asyncHandler(categoryController.createCategory),
+);
+adminRouter.post(
+  "/categories/bulk-delete",
+  validate({ body: bulkDeleteCategoriesSchema }),
+  asyncHandler(categoryController.bulkDeleteCategories),
 );
 adminRouter.patch(
   "/categories/:id",
