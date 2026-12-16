@@ -1,8 +1,8 @@
 # Model Data dan Kontrak API
 
-Dokumen ini merekam implementasi saat ini. [README](../README.md) menjelaskan setup dan daftar route. Definisi terperinci tetap berada di `src/db/schema.ts`, `src/validators/schemas.ts`, route, controller, dan serializer. Perbarui dokumen saat kontraknya berubah.
+Dokumen ini merekam implementasi backend saat ini pada prefix **`/api/v1`**. [README](../README.md) menjelaskan setup dan peta route, sedangkan definisi rinci berada di `src/db/schema.ts`, `src/validators/schemas.ts`, `src/routes/index.ts`, controller, dan `src/lib/serializers.ts`. Perbarui dokumen ini setiap kali skema atau kontrak API berubah.
 
-## Relasi database
+## Relasi database (21 tabel `public`)
 
 ```mermaid
 erDiagram
@@ -32,67 +32,72 @@ erDiagram
     shipments ||--o{ shipment_tracking_events : mencatat
 ```
 
-Diagram menunjukkan foreign key dan batas unik yang ada di schema, bukan jaminan setiap data anak selalu tersedia. Pengajuan publik dapat memiliki `user_id = null`; kategori pengajuan disimpan sebagai teks. Penghapusan user/alamat/buku tertentu membuat referensi pesanan menjadi null. Snapshot penerima pada `orders` dan judul, penulis, harga, kuantitas, cover pada `order_items` menjaga isi transaksi tetap terbaca. Anak pengajuan, buku, keranjang dan pesanan yang memiliki `ON DELETE CASCADE` ikut terhapus bila parent dihapus.
+Catatan penting skema:
+- Pengajuan publik (`/api/v1/submissions/public`) memiliki `user_id = null`; nama kategori pada `submissions` disimpan sebagai teks setelah divalidasi terhadap `categories` yang ada.
+- `submission_assets` memiliki kolom `is_preview` (`boolean`, default `false`) untuk membedakan **Dokumen Preview** dari lampiran naskah/berkas lainnya.
+- `books` menyimpan `stok`, `submission_id` opsional, serta 4 kolom dokumen preview (`preview_url`, `preview_nama`, `preview_tipe`, `preview_ukuran`) yang diserialisasi ke objek `previewDokumen: { nama, tipe, ukuran, url } | null`.
+- Snapshot penerima pada `orders` serta snapshot judul, penulis, harga, kuantitas, dan cover pada `order_items` menjaga histori transaksi tetap utuh walaupun katalog atau alamat berubah.
+- Seluruh 21 tabel `public` mengaktifkan RLS dengan policy `backend_only_deny_client` serta dilengkapi index B-tree pada FK dan index GIN `pg_trgm` pada kolom pencarian teks (`books`, `orders`, `submissions`).
 
-## Siklus status yang benar-benar diterapkan
+## Siklus status yang diterapkan
 
-| Objek | Nilai dan perubahan |
+| Objek | Nilai enum dan perilaku |
 | --- | --- |
-| Buku | `draft`, `published`, `archived`. Buat default draft; endpoint status menerima setiap nilai enum. Katalog publik dan pembelian memeriksa published. |
-| Pengajuan | `menunggu`, `diproses`, `selesai`. Pengajuan baru menunggu; endpoint process mengatur diproses; pembuatan buku dengan submissionId juga mengatur diproses. Endpoint status menerima nilai enum tanpa matriks transisi. |
-| Pesanan | `pending_payment`, `paid`, `menunggu_pembayaran`, `menunggu_pengiriman`, `sedang_dikirim`, `selesai`, `gagal`. Pembuatan dimulai pending_payment. Pembayaran pembeli hanya menerima status pending_payment atau menunggu_pembayaran, lalu mengubah menjadi paid. Admin dapat mengirim nilai enum pada endpoint status; controller belum menerapkan matriks transisi. |
-| Pembayaran | `pending`, `paid`, `expired`, `failed`. Pembuatan membuat pending; endpoint pay membuat paid. Perubahan status admin ke paid atau gagal memperbarui pembayaran ke paid atau failed. |
+| Buku (`product_status`) | `draft`, `published`, `archived`. Default kolom DB/Zod bila tidak dikirim adalah `draft`, tetapi form **Buat Produk** di FE admin mengirim `status: "published"` secara eksplisit agar produk langsung tayang. `PATCH /admin/books/:id/status` menerima nilai enum apa pun. Katalog publik (`GET /books`) dan checkout hanya membaca buku `published`. |
+| Pengajuan (`submission_status`) | `menunggu`, `diproses`, `selesai`. Pengajuan baru bernilai `menunggu`; pembuatan buku yang menyertakan `submissionId` memperbarui pengajuan terkait ke `diproses` di DB. Catatan UI: panel admin FE saat ini tidak menampilkan kolom/filter status pengajuan dan mengizinkan pengajuan mana pun dipublikasikan menjadi produk. |
+| Pesanan (`order_status`) | `pending_payment`, `paid`, `menunggu_pembayaran`, `menunggu_pengiriman`, `sedang_dikirim`, `selesai`, `gagal`. Pesanan baru dimulai dari `pending_payment`. Konfirmasi bayar pembeli (`POST /orders/:id/pay`) menerima `pending_payment` atau `menunggu_pembayaran` lalu mengubahnya ke `paid`. `PATCH /admin/orders/:id/status` menerima nilai enum tanpa matriks pembatas transisi. |
+| Pembayaran (`payment_status`) | `pending`, `paid`, `expired`, `failed`. Dibuat `pending` saat checkout; `POST /orders/:id/pay` mengubah ke `paid`. Perubahan status pesanan oleh admin ke `paid` atau `gagal` ikut menyelaraskan status pembayaran ke `paid` atau `failed`. |
 
-Endpoint pembayaran mensimulasikan konfirmasi: ia mengunci baris pesanan dan buku dalam transaksi, memeriksa stok, mengurangi stok, lalu mencatat pembayaran dan histori. Admin yang langsung mengubah status menjadi paid menggunakan jalur controller berbeda yang memperbarui pembayaran dan histori, tetapi tidak menjalankan pengurangan stok seperti endpoint pay. Jangan mengasumsikan enum berarti semua transisi memiliki aturan bisnis yang setara.
+Perbedaan penting pembayaran: `POST /orders/:id/pay` mengunci baris pesanan dan buku dalam transaksi (`FOR UPDATE`), memvalidasi kecukupan stok, mengurangi `books.stok`, lalu mencatat pembayaran dan histori. Sebaliknya, `PATCH /admin/orders/:id/status` memperbarui status pesanan, pembayaran, dan histori tanpa menjalankan pengurangan stok ulang.
 
-## Kontrak request
+## Kontrak request utama
 
-Semua path diawali `/api`; field yang tidak disebut tetap perlu dicek pada schema Zod. Identifier `:id` divalidasi sebagai string tidak kosong; beberapa helper menerima UUID atau identifier domain. `:bookId` untuk cart harus UUID.
+Seluruh path diawali **`/api/v1`**. Parameter `:id` pada buku menerima `slug` atau UUID; pada pengajuan menerima `kode` atau UUID; pada pesanan menerima `orderNumber` atau UUID. Parameter `:bookId` pada keranjang wajib UUID.
 
-| Fitur | Request dan validasi utama | Hasil / efek |
+| Fitur | Endpoint dan validasi utama | Hasil / efek |
 | --- | --- | --- |
-| Registrasi | POST `/auth/register` JSON `{nama,email,password}`; nama 3–160, password 6–128, email valid | Membuat user dan mengembalikan user serta JWT. |
-| Login | POST `/auth/login` atau `/auth/admin/login` dengan `{email,password}` | Mengembalikan `data.user` dan `data.token`; login admin memeriksa role. |
-| Reset | POST `/auth/forgot-password` `{email}`, lalu `/auth/verify-otp` `{email,otp}`, lalu `/auth/reset-password` `{email,password}` | OTP enam digit, kedaluwarsa sesuai konfigurasi; respons lupa password menyertakan OTP pada non-production. |
-| Profil | PATCH `/profile` `{nama,email}`; PATCH `/profile/password` `{password,currentPassword?}`; admin `/admin/password` `{currentPassword,newPassword}` | Password admin minimal 8, huruf besar, huruf kecil dan angka. |
-| Alamat | POST `/addresses` dengan `namaPenerima,telepon,alamatLengkap,provinsi,kota,kodePos`; PUT `/:id` menerima sebagian field | Telepon 10–20 digit, kode pos 5 digit, alamat minimal 10 karakter. |
-| Buku | GET `/books` atau `/admin/books` mendukung `page,limit,q,kategori,status,sort`; POST admin memerlukan `judul,deskripsi,isbn,tahunTerbit,harga,daftarPenulis` | `sort` salah satu terbaru, termurah, termahal, judul. Daftar penulis minimal satu; stok default 10 dan status default draft. Optional `kategori`/`categoryId`, `submissionId`, cover, dimensi dan gambar. |
-| Status buku | PATCH `/admin/books/:id/status` `{status}`; PUT `/admin/books/:id` menerima field parsial | Respons berisi buku yang diserialisasi. |
-| Kategori | POST `/admin/categories` `{nama,deskripsi?}`; PUT menerima field parsial | Nama minimal dua karakter, deskripsi default string kosong. |
-| Keranjang BE | POST `/cart/items` `{bookId,qty?}`; PATCH `/cart/items/:bookId` `{qty}` | Qty tambah 1–99, update 0–99. Periksa implementasi FE karena keranjang FE saat ini lokal. |
-| Pesanan | POST `/orders` `{paymentMethod,addressId?,address?,items?}`; wajib addressId atau address. Item berisi `{bookId,qty}` | Metode BCA_VA, BNI_VA atau BRI_VA. Jika items tidak disediakan BE memakai keranjang BE. |
-| Bayar | POST `/orders/:id/pay`, token pemilik | Menghasilkan pesanan terserialisasi; status tidak cocok atau stok kurang menghasilkan 409. |
-| Pengajuan pengguna | POST `/submissions` dengan `judulKarya,kategori,deskripsi` dan `penulis` atau `daftarPenulis`; optional ISBN, tahun, harga, kata kunci, aset | Membuat pengajuan menunggu; pengajuan milik user dapat dibaca pada `/submissions`. |
-| Pengajuan publik | POST `/public/submissions` dengan judul, kategori, deskripsi, setidaknya satu penulis dan optional `files` | Kategori harus ada di DB. File memuat `filename,mimeType,contentBase64`, optional `sizeBytes,isPreview`; maksimum 15 file, 25 MB/file dan body total 35 MB. |
-| Pengajuan admin | GET `/admin/submissions` menerima `page,limit,status,q,startDate,endDate`; PATCH `/:id/status` `{status}` atau PATCH `/:id/process` | Mengembalikan data pengajuan yang diserialisasi. |
-| Pesanan admin | GET `/admin/orders` menerima `page,limit,status,q,startDate,endDate`; PATCH `/:id/status` `{status,note?}` | Update dan histori disimpan dalam transaksi. |
+| Registrasi | `POST /auth/register` `{ nama, email, password }` (`nama` 3–160, `password` 6–128) | Membuat user `role: "user"`, mem-*prime* cache auth, mengembalikan `{ user, token }`. |
+| Login | `POST /auth/login` atau `POST /auth/admin/login` `{ email, password }` | Mengembalikan `{ user, token }`; login admin menolak non-admin (`403`). |
+| Reset password | `POST /auth/forgot-password` `{ email }` → `POST /auth/verify-otp` `{ email, otp }` → `POST /auth/reset-password` `{ email, password }` | OTP 6 digit; OTP mentah hanya disertakan di respons pada `NODE_ENV !== "production"`. Menginvalidasi cache auth user saat reset. |
+| Profil & password | `PATCH /profile` `{ nama, email }`; `PATCH /profile/password` `{ currentPassword?, password?, newPassword? }` | Untuk user role `admin`, controller menerapkan `changeAdminPasswordSchema` (`currentPassword` wajib, `newPassword` min. 8 karakter dengan huruf besar, huruf kecil, dan angka) lalu menginvalidasi `authUserCache`. |
+| Alamat | `GET/POST /addresses`, `PATCH/DELETE /addresses/:id` | Telepon 10–20 digit angka, kode pos 5 digit, alamat min. 10 karakter. |
+| Katalog buku | `GET /books` & `GET /admin/books` (`page, limit, q, kategori, status, sort`) | `sort`: `newest` (default), `price_asc`, `price_desc`, `title_asc` (alias lama `terbaru`, `termurah`, `termahal`, `judul` tetap diterima). |
+| Unggah gambar produk | `POST /admin/uploads/product-images` `{ files: [{ filename, mimeType, contentBase64 }] }` | Limit body `25mb`; 1–10 gambar, maks. `5 MB`/gambar (`JPG/PNG/WEBP`), diunggah ke bucket `produk-media/<YYYY-MM-DD>/*`, mengembalikan `{ urls: string[] }`. |
+| Unggah preview produk | `POST /admin/uploads/product-preview` `{ file: { filename, mimeType, contentBase64 } }` | Limit body `36mb`; 1 berkas maks. `25 MB` (`PDF/DOC/DOCX/JPG/PNG/WEBP`), diunggah ke bucket `produk-media/previews/<YYYY-MM-DD>/*`, mengembalikan `{ nama, tipe, ukuran, url }`. |
+| Buat & ubah buku | `POST /admin/books`, `PATCH /admin/books/:id`, `PATCH /admin/books/:id/status`, `DELETE /admin/books/:id` | Wajib saat buat: `judul, deskripsi, isbn, tahunTerbit, harga, daftarPenulis` (min. 1). Mendukung `kategori`/`categoryId`, `stok`, `status`, dimensi/berat, `kataKunci`, `gambarProduk`, `previewDokumen` (`{ nama, tipe, ukuran, url } | null`), `submissionId`, dan diskon. |
+| Kategori | `GET /categories` (publik); `GET/POST /admin/categories`, `PATCH/DELETE /admin/categories/:id` | `nama` unik min. 2 karakter, `deskripsi` opsional. |
+| Keranjang BE | `GET/DELETE /cart`, `POST /cart/items` `{ bookId, qty? }`, `PATCH/DELETE /cart/items/:bookId` | `qty` tambah 1–99, ubah 0–99 (`0` menghapus item). Catatan: toko FE saat ini masih memakai keranjang lokal `cart-store`. |
+| Pesanan pembeli | `GET/POST /orders`, `GET /orders/:id`, `POST /orders/:id/pay` | `paymentMethod`: `BCA_VA`, `BNI_VA`, atau `BRI_VA`; wajib `addressId` atau objek `address`. Bila `items` tidak dikirim, BE membaca keranjang BE user. |
+| Pengajuan pengguna | `POST/GET /submissions`, `GET /submissions/:id` | Pengajuan terautentikasi milik user (`status: "menunggu"`). |
+| Pengajuan publik | `POST /submissions/public` (limit body `35mb`) | Publik tanpa token. Memvalidasi kategori terhadap `categories` di DB, menyimpan maks. 15 file (`25 MB`/file, termasuk `isPreview`) ke bucket `pengajuan-media`, menulis pengajuan dalam transaksi, lalu mengirim event SSE `submission-created`. |
+| Pengajuan admin | `GET /admin/submissions` (`page, limit, status, q, startDate, endDate`), `GET /admin/submissions/:id`, `PATCH /admin/submissions/:id/status`, `GET /admin/submissions/stream` | Mengembalikan pengajuan beserta `daftarPenulis`, `kataKunci`, dan `aset` (termasuk flag `isPreview`). |
+| Pesanan & statistik admin | `GET /admin/orders` (`page, limit, status, q, startDate, endDate`), `GET /admin/orders/:id`, `PATCH /admin/orders/:id/status`, `GET /admin/dashboard/stats` | `serializeOrders` memuat item, pembayaran, pengiriman, dan tracking secara paralel. |
 
-Contoh payload produk minimum
+Contoh payload `POST /api/v1/admin/books`:
 
 ```json
 {
-  "judul": "Buku Contoh",
+  "judul": "Pengantar Hukum Digital",
   "kategori": "Hukum",
-  "deskripsi": "Deskripsi buku",
-  "isbn": "9780000000000",
+  "deskripsi": "Buku referensi hukum siber dan tata kelola digital.",
+  "isbn": "978-623-00000-0-2",
   "tahunTerbit": "2026",
-  "harga": 100000,
-  "daftarPenulis": ["Nama Penulis"]
+  "harga": 120000,
+  "stok": 25,
+  "status": "published",
+  "daftarPenulis": ["Ahmad Fauzi"],
+  "gambarProduk": ["https://fgizgwliobuhnjmvgqxb.supabase.co/storage/v1/object/public/produk-media/2026-12-16/cover.webp"],
+  "previewDokumen": {
+    "nama": "preview-bab-1.pdf",
+    "tipe": "PDF",
+    "ukuran": "1,2 MB",
+    "url": "https://fgizgwliobuhnjmvgqxb.supabase.co/storage/v1/object/public/produk-media/previews/2026-12-16/preview-bab-1.pdf"
+  }
 }
 ```
 
-Respons sukses list memiliki `data` berupa array dan `meta` berisi `page,limit,total,totalPages`. Data buku mencakup kategori, daftar penulis, kata kunci, gambar dan diskon. Data pengajuan memiliki UUID `id` dan kode tampilan `kode`. Data pesanan mencakup snapshot item, alamat, pembayaran dan pengiriman. `src/lib/serializers.ts` adalah acuan bentuk lengkapnya. Errors validasi memakai status 422 dengan `errors` berisi `path` dan `message`.
-
-## Alur fitur
-
-1. **Login dan akses.** Route memvalidasi JSON → controller memverifikasi password dan membuat JWT → FE menyimpan token → middleware memverifikasi token, membaca/cache user dan memeriksa role. Mutasi user harus menyegarkan atau menghapus cache auth.
-2. **Pengajuan.** Form publik → validasi dan lookup kategori → unggah file → transaksi insert pengajuan dan anak → serializer → event `submission-created` ke subscriber SSE. Upload terjadi sebelum transaksi insert; kegagalan setelah upload perlu diperhatikan saat menangani file yang tertinggal.
-3. **Katalog.** Admin membuat atau mengubah buku beserta relasinya melalui transaksi → serializer memuat kategori, penulis, gambar, kata kunci dan diskon → FE memperbarui cache. Katalog publik membaca buku published.
-4. **Checkout.** Resolve alamat dan item → validasi stok/status → hitung subtotal, ongkir dan biaya admin → transaksi menulis order, item, payment dan history. Pembayaran selanjutnya mengunci dan mengurangi stok.
-5. **Laporan.** Endpoint admin menyediakan daftar dan statistik; FE admin saat ini menghitung laporan dari data buku, kategori dan pesanan yang dimuat ke admin-store.
-
 ## SSE, keamanan, dan verifikasi
 
-`GET /admin/submissions/stream` memerlukan Bearer admin dan mengirim `connected`, `submission-created`, serta komentar heartbeat setiap 25 detik. Event bus berada dalam memori proses, sehingga event tidak otomatis dibagikan antar instance.
-
-RLS dan index wajib diselaraskan antara schema dan Supabase sesuai AGENTS. Tes `npm run test:routes` menggunakan database yang dikonfigurasi dalam transaksi rollback; cakupannya belum termasuk public submission dan SSE. Jalankan dengan database uji dan periksa alur tersebut terpisah. Dokumentasi ini meninjau kode, bukan bukti bahwa semua endpoint telah diuji pada lingkungan tertentu.
+- `GET /api/v1/admin/submissions/stream` memerlukan header `Authorization: Bearer <admin-token>` dan mengirimkan event `connected`, `submission-created` (`{ id, kode, judulKarya, createdAt }`), serta komentar heartbeat setiap 25 detik. Event bus berada di memori proses (`src/lib/submission-events.ts`), sehingga deployment multi-instance memerlukan pub/sub bersama.
+- Seluruh perubahan skema wajib menjaga keselarasan Drizzle (`src/db/schema.ts`) ↔ Supabase (`fgizgwliobuhnjmvgqxb`), RLS `backend_only_deny_client`, dan pemeriksaan `get_issues` Supabase.
+- `npm run test:routes` memverifikasi `48` route unik `/api/v1` dalam transaksi rollback; alur unggahan Storage (`POST /submissions/public`, `POST /admin/uploads/*`) dan SSE diuji terpisah.

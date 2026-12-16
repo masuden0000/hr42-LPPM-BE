@@ -1,93 +1,90 @@
 # LPPM Store — Blueprint Backend
 
-Dokumen ini menjelaskan backend Express dan kontrak data LPPM Store untuk developer dan AI. Baca juga [aturan agent](AGENTS.md). Blueprint frontend ada di [LPPM-FE](../LPPM-FE/README.md) jika repo berada dalam workspace yang sama. Perbarui dokumen ini saat arsitektur, API, atau alur data berubah.
+Dokumen ini menjelaskan backend Express dan kontrak data LPPM Store untuk developer dan agent AI. Baca juga [aturan agent](AGENTS.md) dan [SSoT workspace](../SSoT.md). Blueprint frontend ada di [LPPM-FE](../LPPM-FE/README.md) bila kedua repo berada dalam workspace yang sama. Perbarui dokumen ini saat arsitektur, API, atau alur data berubah.
 
-Lihat [Model Data dan Kontrak API](docs/DATA-DAN-API.md) untuk relasi tabel, siklus status, payload dan alur fitur.
+Lihat [Model Data dan Kontrak API](docs/DATA-DAN-API.md) untuk relasi tabel, siklus status, payload, dan alur fitur.
 
 ## Gambaran sistem
 
-Frontend mengirim HTTP ke Express 5 pada prefix `/api`. Middleware memvalidasi input dan token, controller menjalankan aturan bisnis, Drizzle ORM mengakses PostgreSQL, lalu serializer menyusun respons untuk FE. Database menyimpan pengguna, katalog, pengajuan, keranjang, pesanan, pembayaran, dan pengiriman.
+Frontend mengirim HTTP ke Express 5 pada prefix **`/api/v1`**. Middleware memvalidasi input dan token, controller menjalankan aturan bisnis, Drizzle ORM mengakses PostgreSQL (Supabase), lalu serializer menyusun respons JSON untuk FE. Database menyimpan pengguna, katalog buku (termasuk metadata dokumen preview), pengajuan publikasi, keranjang, pesanan, pembayaran, dan pengiriman, sedangkan berkas media disimpan di Supabase Storage (`pengajuan-media` dan `produk-media`).
 
 ```text
-FE → routes → auth / validate → controllers → Drizzle → PostgreSQL
-                                      ↘ serializers → JSON → FE
-                                      ↘ Storage dan SSE untuk pengajuan
+FE → /api/v1 routes → auth / validate → controllers → Drizzle → PostgreSQL (Supabase)
+                                              ↘ serializers → JSON → FE
+                                              ↘ Supabase Storage & SSE untuk pengajuan/media
 ```
 
 ## Menjalankan lokal
 
-1. Siapkan Node.js, PostgreSQL yang kompatibel, dan kredensial proyek. Jalankan `npm ci`.
-2. Buat file `.env` di root BE. Variabel yang digunakan mencakup `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `NODE_ENV`, `PORT`, `CORS_ORIGINS`, `OTP_TTL_MINUTES`, `SHIPPING_FEE`, dan `ADMIN_FEE`. Gunakan nilai sesuai lingkungan dan simpan rahasia di luar Git.
-3. Jalankan `npm run dev`. Server default menggunakan `127.0.0.1:8000`; set `PORT=8001` bila FE diarahkan ke port tersebut.
-4. Periksa `GET /api/health`. Untuk build jalankan `npm run build`, lalu `npm start` menjalankan hasil di `dist`.
+1. Siapkan Node.js, PostgreSQL/Supabase yang kompatibel, dan kredensial proyek. Jalankan `npm ci`.
+2. Buat file `.env` di root BE. Variabel utama mencakup `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `NODE_ENV`, `PORT`, `CORS_ORIGINS`, `OTP_TTL_MINUTES`, `SHIPPING_FEE`, `ADMIN_FEE`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` (default `pengajuan-media`), dan `SUPABASE_PRODUCT_BUCKET` (default `produk-media`). Simpan seluruh rahasia di luar Git.
+3. Jalankan `npm run dev` (atau `npm run build` lalu `npm run start`). Server default memakai `127.0.0.1:8000`; proyek lokal LPPM menjalankan BE pada `PORT=8001` agar selaras dengan `NEXT_PUBLIC_API_URL=http://localhost:8001/api/v1` di FE.
+4. Periksa `GET /api/v1/health`.
 
-Pengaturan tambahan mencakup `HOST`, `DATABASE_SSL`, `DATABASE_POOL_MAX`, `BASE_URL`, `MIGRATE_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, dan `SUPABASE_STORAGE_BUCKET`. Periksa penggunaan dan nilai default dalam kode sebelum konfigurasi deployment. Konfigurasi `DATABASE_SSL` saat ini memeriksa keberadaan string, sehingga nilai `false` sebagai teks tetap dianggap aktif.
+Pengaturan tambahan mencakup `HOST`, `DATABASE_SSL`, `DATABASE_POOL_MAX` (default `8` di development, `10` di production), `BASE_URL`, dan `MIGRATE_DATABASE_URL`. Catatan: pemeriksaan `DATABASE_SSL` membaca keberadaan string non-kosong, sehingga teks `"false"` tetap dianggap aktif—kosongkan variabel jika tidak ingin memaksa SSL kustom.
 
 ## Peta folder
 
 | Lokasi | Tanggung jawab |
 | --- | --- |
-| `src/index.ts`, `src/app.ts` | Start server, CORS, parser, static uploads, router dan error handler |
-| `src/routes/index.ts` | Metode, path, middleware dan controller setiap endpoint |
-| `src/validators/schemas.ts` | Validasi Zod untuk body, parameter dan query |
-| `src/middleware` | Autentikasi, validasi dan penanganan error |
-| `src/controllers` | Aturan bisnis menurut domain |
-| `src/db/schema.ts` | Tabel, relasi, index dan enum Drizzle |
-| `src/db/index.ts`, `src/db/seed.ts` | Pool database dan data contoh |
-| `src/lib` | Serializer, pagination, JWT, helper domain, media dan event |
-| `src/constants.ts` | Nilai status dan konstanta bersama schema/validator |
-| `tests/routes.cjs` | Pengujian HTTP terintegrasi terhadap database |
+| `src/index.ts`, `src/app.ts` | Bootstrap server, CORS, batas JSON parser, static `/uploads`, mount `/api/v1`, error handler |
+| `src/routes/index.ts` | Definisi method, path, middleware, dan controller setiap endpoint `/api/v1` |
+| `src/validators/schemas.ts` | Skema validasi Zod untuk body, parameter, dan query |
+| `src/middleware` | Autentikasi JWT + cache TTL user (`auth.ts`), validasi Zod, dan penanganan error |
+| `src/controllers` | Aturan bisnis per domain (auth, profil, alamat, katalog, keranjang, pesanan, pengajuan, admin) |
+| `src/db/schema.ts` | Definisi 21 tabel, enum, foreign key, dan index Drizzle (termasuk GIN `pg_trgm`) |
+| `src/db/index.ts`, `src/db/seed.ts` | Konfigurasi pool `postgres.js` (`prepare: false`) dan data contoh |
+| `src/lib` | Serializer paralel, pagination, JWT, password, upload Supabase Storage (`submission-media.ts`), event bus SSE |
+| `src/constants.ts` | Nilai enum status/role bersama schema dan validator |
+| `tests/routes.cjs` | Pengujian integrasi HTTP (`48` route unik `/api/v1`) di dalam transaksi rollback |
 
 ## Kontrak HTTP
 
-Respons sukses umumnya berbentuk `{ success, message, data }`. Endpoint daftar berpaginasi juga mengembalikan `meta` dengan `page`, `limit`, `total`, dan `totalPages`. Default pagination adalah 10 item, maksimum 100. Respons error menggunakan `{ success: false, message, errors? }`. Validasi gagal menghasilkan 422, autentikasi gagal 401, akses role ditolak 403, dan beberapa konflik data 409.
-
-Header `Authorization: Bearer <token>` diperlukan untuk endpoint terlindungi. `requireAuth` memverifikasi JWT dan memeriksa pengguna, sedangkan `requireAdmin` memeriksa role `admin`. Cache pengguna berumur 60 detik; mutasi akun harus menggunakan fungsi prime/invalidate yang sesuai. Logout meminta client membuang token. JWT bersifat stateless.
-
-Express 5 memiliki getter `req.query`. Middleware validasi menyimpan query hasil parse di `res.locals.query`; controller yang memakai query tervalidasi harus membacanya dari sana. Schema Zod dan kode route menjadi acuan lengkap field, filter, default, dan batasan.
+- Respons sukses berbentuk `{ success: true, message, data }` (ditambah `meta: { page, limit, total, totalPages }` untuk daftar berpaginasi; default `limit = 10`, maksimum `100`).
+- Respons gagal berbentuk `{ success: false, message, errors? }` (`422` validasi gagal, `401` token tidak ada/kedaluwarsa, `403` role ditolak, `404` data tidak ditemukan, `409` konflik bisnis/stok, `413` ukuran unggahan melebihi batas).
+- Header `Authorization: Bearer <token>` wajib untuk route terlindungi. `requireAuth` memverifikasi JWT dan memakai cache in-memory 60 detik (`authUserCache`); `requireAdmin` memastikan `role === "admin"`.
+- Pada Express 5, `req.query` bersifat getter read-only; middleware `validate` menaruh query tervalidasi di `res.locals.query`.
 
 ### Peta endpoint
 
-Semua path berikut diawali `/api`.
+Seluruh path berikut diawali **`/api/v1`**:
 
 | Kelompok | Method dan path |
 | --- | --- |
-| Health | GET `/health` |
-| Auth | POST `/auth/register`, `/auth/login`, `/auth/admin/login`, `/auth/forgot-password`, `/auth/verify-otp`, `/auth/reset-password`, `/auth/logout`; GET `/auth/me` |
-| Profil dan alamat | GET/PATCH `/profile`, PATCH `/profile/password`, GET/POST `/addresses`, PUT/DELETE `/addresses/:id` |
-| Katalog publik | GET `/books`, `/books/:id`, `/categories` |
-| Keranjang | GET/DELETE `/cart`, POST `/cart/items`, PATCH/DELETE `/cart/items/:bookId` |
-| Pesanan | GET/POST `/orders`, GET `/orders/:id`, POST `/orders/:id/pay` |
-| Pengajuan | POST/GET `/submissions`, GET `/submissions/:id`; POST publik `/public/submissions` |
-| Admin produk | GET/POST `/admin/books`, GET/PUT/DELETE `/admin/books/:id`, PATCH `/admin/books/:id/status` |
-| Admin kategori | GET/POST `/admin/categories`, PUT/DELETE `/admin/categories/:id` |
-| Admin pesanan | GET `/admin/orders`, GET `/admin/orders/:id`, PATCH `/admin/orders/:id/status`, GET `/admin/stats` |
-| Admin pengajuan | GET `/admin/submissions`, `/admin/submissions/:id`, `/admin/submissions/stream`; PATCH `/admin/submissions/:id/status`, `/admin/submissions/:id/process` |
-| Admin akun | PATCH `/admin/password` |
+| Health | `GET /health` |
+| Auth | `POST /auth/register`, `/auth/login`, `/auth/admin/login`, `/auth/forgot-password`, `/auth/verify-otp`, `/auth/reset-password`, `/auth/logout`; `GET /auth/me` |
+| Profil dan alamat | `PATCH /profile`, `PATCH /profile/password`; `GET/POST /addresses`, `PATCH/DELETE /addresses/:id` |
+| Katalog publik | `GET /books`, `GET /books/:id` (`slug` atau UUID), `GET /categories` |
+| Keranjang | `GET/DELETE /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:bookId` |
+| Pesanan pembeli | `GET/POST /orders`, `GET /orders/:id` (`orderNumber` atau UUID), `POST /orders/:id/pay` |
+| Pengajuan | `POST /submissions/public` (publik tanpa login); `POST/GET /submissions`, `GET /submissions/:id` (`kode` atau UUID, butuh login) |
+| Admin unggahan media | `POST /admin/uploads/product-images`, `POST /admin/uploads/product-preview` |
+| Admin produk | `GET/POST /admin/books`, `GET/PATCH/DELETE /admin/books/:id` (`slug` atau UUID), `PATCH /admin/books/:id/status` |
+| Admin kategori | `GET/POST /admin/categories`, `PATCH/DELETE /admin/categories/:id` |
+| Admin pesanan & statistik | `GET /admin/orders`, `GET /admin/orders/:id` (`orderNumber` atau UUID), `PATCH /admin/orders/:id/status`, `GET /admin/dashboard/stats` |
+| Admin pengajuan | `GET /admin/submissions/stream` (SSE), `GET /admin/submissions`, `GET /admin/submissions/:id` (`kode` atau UUID), `PATCH /admin/submissions/:id/status` |
 
-Route publik tidak memerlukan token. Route profil, alamat, keranjang, pesanan, dan pengajuan pengguna memerlukan login. Seluruh `/admin/*` memerlukan token dengan role admin. Login admin menerima JSON `{ "email": "...", "password": "..." }` dan mengembalikan user serta token.
-
-Contoh respons health
+Contoh respons `GET /api/v1/health`:
 
 ```json
 { "success": true, "message": "LPPM backend is running.", "data": { "timestamp": "2026-12-16T00:00:00.000Z" } }
 ```
 
-Contoh alur request admin adalah login, ambil `data.token`, lalu kirim token pada header Bearer ketika memanggil `GET /api/admin/books?page=1&limit=10`. Daftar yang diterima ada di `data`; informasi jumlah halaman ada di `meta.totalPages`. Identifier dan isi respons aktual berasal dari database.
+## Data, penyimpanan media, dan alur bisnis
 
-## Data dan alur bisnis
-
-- Identitas disimpan di `users`; password di-hash. Status dan role yang diizinkan didefinisikan di `src/constants.ts`.
-- Buku memiliki kategori, penulis, kata kunci, gambar dan kemungkinan diskon. Status produk adalah `draft`, `published`, atau `archived`.
-- Pengajuan memiliki aset, penulis dan kata kunci. Produk dapat menyimpan hubungan ke pengajuan. Pembuatan produk dan perubahan status perlu mengikuti validasi dan transaksi di controller.
-- Pesanan menyimpan snapshot item, alamat, biaya, pembayaran, dan status. Checkout dan pembayaran menggunakan logika di `order.controller.ts`; respons disusun oleh `serializeOrders`.
-- Form pengajuan publik menerima JSON hingga 35 MB; pemeriksaan media membatasi 25 MB per file. Storage menggunakan Supabase jika dikonfigurasi, dengan fallback file lokal untuk development. SSE menggunakan event bus dalam proses; koneksi multi-instance memerlukan koordinasi bersama.
-- Parser JSON umum dibatasi 2 MB. Origin development default mengizinkan localhost dan 127.0.0.1 port 3000; `CORS_ORIGINS` dapat mengaturnya.
+- **Akun & keamanan:** Identitas disimpan di `users` dengan hash password; `PATCH /profile/password` melayani perubahan password pembeli maupun admin (dengan validasi kekuatan password admin: minimal 8 karakter, huruf besar, huruf kecil, dan angka).
+- **Produk & dokumen preview:** Buku (`books`) memiliki relasi kategori, daftar penulis (`book_authors`), kata kunci (`book_keywords`), galeri gambar (`book_images`), diskon (`book_discounts`), `stok`, referensi opsional `submission_id`, serta metadata dokumen preview (`preview_url`, `preview_nama`, `preview_tipe`, `preview_ukuran` → `previewDokumen` di JSON). Status produk adalah `draft`, `published`, atau `archived`.
+- **Unggahan media (`src/lib/submission-media.ts`):**
+  - Parser JSON default dibatasi `2mb`. Tiga route unggahan dilewatkan dari limit `2mb` di `src/app.ts`:
+    1. `POST /api/v1/submissions/public` (`35mb` JSON, maks. 15 file, maks. `25 MB`/file, `PDF/DOC/DOCX/JPG/PNG/WEBP`) → bucket `pengajuan-media/<kode>/*` dengan pembeda `isPreview`.
+    2. `POST /api/v1/admin/uploads/product-images` (`25mb` JSON, maks. 10 gambar, maks. `5 MB`/gambar, `JPG/PNG/WEBP`) → bucket `produk-media/<YYYY-MM-DD>/*`.
+    3. `POST /api/v1/admin/uploads/product-preview` (`36mb` JSON, 1 dokumen maks. `25 MB`, `PDF/DOC/DOCX/JPG/PNG/WEBP`) → bucket `produk-media/previews/<YYYY-MM-DD>/*`.
+  - Di production, `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` wajib tersedia; fallback ke folder lokal `uploads/` hanya diizinkan pada non-production.
+- **Pesanan & rekonsiliasi biaya:** Pesanan menyimpan snapshot item, alamat penerima, `subtotal`, `shippingFee`, `adminFee`, `discountAmount`, `total`, status pembayaran, dan riwayat pengiriman (`shipments` + `shipment_tracking_events`).
 
 ## Database dan verifikasi
 
-`npm run db:generate` membuat migrasi dari schema; `npm run db:migrate` menerapkannya ke database yang dikonfigurasi; `npm run db:seed` menambahkan data contoh. Periksa target database dan isi migrasi sebelum menjalankannya. Seed bukan mekanisme reset password akun yang sudah ada. Konfigurasi Drizzle berada di `drizzle.config.ts`. Skrip `db:reset:dev` menunjuk file yang saat ini tidak tersedia.
-
-Jaga sinkronisasi schema Drizzle dan Supabase, termasuk index serta RLS, sesuai AGENTS. Pertahankan policy `backend_only_deny_client` dan lakukan pemeriksaan Supabase yang diwajibkan setelah perubahan schema. Pool menggunakan `prepare: false`; pemuatan relasi dan query independen diparalelkan bila memungkinkan.
-
-`npm run test:routes` membangun aplikasi dan menjalankan tes HTTP pada database yang dikonfigurasi. Tes menggunakan transaksi yang di-rollback dan mencakup 50 route yang dihitung di skrip. Gunakan database uji untuk menjalankannya. Tes tersebut belum mencakup form publik dan stream SSE; cek kedua alur tersebut secara terpisah saat terkait perubahan. Health check hanya memastikan server merespons, bukan membuktikan seluruh endpoint atau database berfungsi.
+- `npm run build` menjalankan `eslint src && tsc`.
+- `npm run db:generate` membuat migrasi Drizzle dari `src/db/schema.ts`; `npm run db:migrate` menerapkannya; `npm run db:seed` mengisi data contoh (bukan mekanisme reset password akun lama).
+- Jaga sinkronisasi `src/db/schema.ts` dengan Supabase (`fgizgwliobuhnjmvgqxb`), pertahankan RLS + policy `backend_only_deny_client` di seluruh 21 tabel `public`, dan jalankan pemeriksaan `get_issues` Supabase setiap kali mengubah skema.
+- `npm run test:routes` membangun aplikasi lalu menguji **`48` route unik `/api/v1`** terhadap database dalam transaksi yang di-rollback. Route `POST /submissions/public`, `POST /admin/uploads/*`, dan SSE `/admin/submissions/stream` diuji secara terpisah karena melibatkan penyimpanan objek/stream terbuka.

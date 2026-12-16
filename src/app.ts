@@ -36,7 +36,8 @@ export function createApp() {
   app.use((req, res, next) => {
     if (
       req.path.startsWith("/api/v1/submissions/public") ||
-      req.path.startsWith("/api/v1/admin/uploads/product-images")
+      req.path.startsWith("/api/v1/admin/uploads/product-images") ||
+      req.path.startsWith("/api/v1/admin/uploads/product-preview")
     ) {
       next();
       return;
