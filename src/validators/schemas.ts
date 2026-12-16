@@ -134,6 +134,13 @@ const bookListQueryBase = paginationQuerySchema.extend({
 export const bookListQuerySchema = bookListQueryBase;
 export const adminBookListQuerySchema = bookListQueryBase;
 
+const previewDocumentSchema = z.object({
+  nama: z.string().trim().min(1).max(255),
+  tipe: z.string().trim().min(1).max(32),
+  ukuran: z.string().trim().min(1).max(32),
+  url: z.string().trim().min(1),
+});
+
 const bookCoreFields = {
   judul: z.string().trim().min(1, "Judul wajib diisi.").max(300),
   kategori: z.string().trim().min(1).max(120).optional(),
@@ -152,6 +159,7 @@ const bookCoreFields = {
   kataKunci: z.array(z.string().trim().min(1)).default([]),
   daftarPenulis: z.array(z.string().trim().min(1)).min(1, "Minimal satu penulis."),
   gambarProduk: z.array(z.string().trim().min(1)).default([]),
+  previewDokumen: previewDocumentSchema.nullable().optional(),
   submissionId: z.string().trim().min(1).optional(),
   originalPrice: z.coerce.number().int().nonnegative().optional(),
   discountLabel: z.string().trim().min(1).max(80).optional(),
@@ -172,6 +180,14 @@ export const uploadAdminProductMediaSchema = z.object({
     .max(10, "Maksimal 10 gambar per unggahan."),
 });
 
+export const uploadAdminProductPreviewSchema = z.object({
+  file: z.object({
+    filename: z.string().trim().min(1).max(255),
+    mimeType: z.string().trim().min(1).max(120),
+    contentBase64: z.string().trim().min(1),
+  }),
+});
+
 export const updateBookSchema = z.object({
   judul: bookCoreFields.judul.optional(),
   kategori: bookCoreFields.kategori,
@@ -190,6 +206,7 @@ export const updateBookSchema = z.object({
   kataKunci: z.array(z.string().trim().min(1)).optional(),
   daftarPenulis: z.array(z.string().trim().min(1)).min(1).optional(),
   gambarProduk: z.array(z.string().trim().min(1)).optional(),
+  previewDokumen: previewDocumentSchema.nullable().optional(),
   originalPrice: z.coerce.number().int().nonnegative().optional(),
   discountLabel: z.string().trim().min(1).max(80).optional(),
 });
@@ -391,3 +408,4 @@ export type SubmissionListQuery = z.infer<typeof submissionListQuerySchema>;
 export type UpdateSubmissionStatusInput = z.infer<typeof updateSubmissionStatusSchema>;
 export type PublicSubmissionInput = z.infer<typeof publicSubmissionSchema>;
 export type UploadAdminProductMediaInput = z.infer<typeof uploadAdminProductMediaSchema>;
+export type UploadAdminProductPreviewInput = z.infer<typeof uploadAdminProductPreviewSchema>;

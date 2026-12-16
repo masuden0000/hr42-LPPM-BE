@@ -303,3 +303,80 @@ export async function storeAdminProductImages(
 
   return urls;
 }
+
+/**
+ * Persists a single uploaded admin product preview document to Supabase Storage (`produk-media`).
+ */
+export async function storeAdminProductPreviewFile(file: {
+  filename: string;
+  mimeType: string;
+  contentBase64: string;
+}): Promise<{ nama: string; tipe: string; ukuran: string; url: string }> {
+  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const bucket = process.env.SUPABASE_PRODUCT_BUCKET?.trim() || "produk-media";
+  const useSupabaseStorage = Boolean(supabaseUrl && serviceRoleKey);
+
+  if (!useSupabaseStorage && process.env.NODE_ENV === "production") {
+    throw new HttpError(
+      503,
+      "SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY wajib diset untuk mengunggah dokumen preview di production.",
+    );
+  }
+
+  const safeName = sanitizeFilename(file.filename);
+  const mimeType = file.mimeType.trim().toLowerCase() || "application/octet-stream";
+
+  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+    throw new HttpError(
+      422,
+      `Format dokumen "${file.filename}" tidak didukung. Gunakan PDF, DOC, DOCX, JPG, PNG, atau WEBP.`,
+    );
+  }
+
+  const buffer = decodeBase64Content(file.contentBase64);
+  if (buffer.byteLength === 0) {
+    throw new HttpError(422, `Konten dokumen "${file.filename}" kosong atau tidak valid.`);
+  }
+  if (buffer.byteLength > MAX_FILE_BYTES) {
+    throw new HttpError(
+      413,
+      `Ukuran dokumen "${file.filename}" melebihi batas 25 MB.`,
+    );
+  }
+
+  const storedFilename = `${randomUUID()}-${safeName}`;
+  const folder = `previews/${new Date().toISOString().slice(0, 10)}`;
+  const objectPath = `${folder}/${storedFilename}`;
+
+  let url: string;
+  if (useSupabaseStorage) {
+    url = await uploadToSupabaseStorage(
+      supabaseUrl!,
+      serviceRoleKey!,
+      bucket,
+      objectPath,
+      mimeType,
+      buffer,
+    );
+  } else {
+    const uploadDir = path.resolve(process.cwd(), "uploads", "products", folder);
+    await mkdir(uploadDir, { recursive: true });
+    await writeFile(path.join(uploadDir, storedFilename), buffer);
+    const rawBase = process.env.BASE_URL ?? `http://localhost:${process.env.PORT ?? 8001}`;
+    let baseOrigin: string;
+    try {
+      baseOrigin = new URL(rawBase).origin;
+    } catch {
+      baseOrigin = rawBase.replace(/\/api\/?$/, "").replace(/\/+$/, "");
+    }
+    url = `${baseOrigin}/uploads/products/${encodeURIComponent(folder)}/${encodeURIComponent(storedFilename)}`;
+  }
+
+  return {
+    nama: safeName,
+    tipe: resolveFileTypeLabel(safeName, mimeType),
+    ukuran: formatFileSize(buffer.byteLength),
+    url,
+  };
+}

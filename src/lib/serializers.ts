@@ -112,6 +112,14 @@ export async function serializeBooks(rows: BookRow[]) {
       kataKunci: keywordsMap.get(book.id) ?? [],
       daftarPenulis: authors,
       gambarProduk: images,
+      previewDokumen: book.previewUrl
+        ? {
+            nama: book.previewNama || "Dokumen Preview",
+            tipe: book.previewTipe || "PDF",
+            ukuran: book.previewUkuran || "—",
+            url: book.previewUrl,
+          }
+        : null,
       submissionId: book.submissionId,
       discount: discount
         ? {

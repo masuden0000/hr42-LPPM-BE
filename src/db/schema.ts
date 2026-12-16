@@ -206,6 +206,10 @@ export const books = pgTable(
     submissionId: uuid("submission_id").references(() => submissions.id, {
       onDelete: "set null",
     }),
+    previewUrl: text("preview_url"),
+    previewNama: varchar("preview_nama", { length: 255 }),
+    previewTipe: varchar("preview_tipe", { length: 32 }),
+    previewUkuran: varchar("preview_ukuran", { length: 32 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

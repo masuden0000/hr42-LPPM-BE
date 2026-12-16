@@ -41,6 +41,7 @@ import {
   updateProfileSchema,
   updateSubmissionStatusSchema,
   uploadAdminProductMediaSchema,
+  uploadAdminProductPreviewSchema,
   verifyOtpSchema,
   addressPayloadSchema,
 } from "../validators/schemas.js";
@@ -241,6 +242,12 @@ adminRouter.post(
   express.json({ limit: "25mb" }),
   validate({ body: uploadAdminProductMediaSchema }),
   asyncHandler(adminCatalogController.uploadAdminProductMedia),
+);
+adminRouter.post(
+  "/uploads/product-preview",
+  express.json({ limit: "36mb" }),
+  validate({ body: uploadAdminProductPreviewSchema }),
+  asyncHandler(adminCatalogController.uploadAdminProductPreview),
 );
 
 adminRouter.get(

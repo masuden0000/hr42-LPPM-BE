@@ -20,13 +20,14 @@ import {
 import { HttpError } from "../lib/http-error";
 import { getPagination, paginationMeta } from "../lib/pagination";
 import { serializeBooks } from "../lib/serializers";
-import { storeAdminProductImages } from "../lib/submission-media";
+import { storeAdminProductImages, storeAdminProductPreviewFile } from "../lib/submission-media";
 import type {
   BookListQuery,
   CreateBookInput,
   UpdateBookInput,
   UpdateBookStatusInput,
   UploadAdminProductMediaInput,
+  UploadAdminProductPreviewInput,
 } from "../validators/schemas.js";
 
 function sortExpression(sort: BookListQuery["sort"]) {
@@ -159,6 +160,10 @@ export async function createBook(req: Request, res: Response) {
         lebar: payload.lebar,
         tinggi: payload.tinggi,
         submissionId,
+        previewUrl: payload.previewDokumen?.url ?? null,
+        previewNama: payload.previewDokumen?.nama ?? null,
+        previewTipe: payload.previewDokumen?.tipe ?? null,
+        previewUkuran: payload.previewDokumen?.ukuran ?? null,
       })
       .returning();
 
@@ -255,6 +260,12 @@ export async function updateBook(req: Request<{ id: string }>, res: Response) {
 
   if (payload.daftarPenulis !== undefined) {
     updates.penulis = payload.daftarPenulis[0];
+  }
+  if (payload.previewDokumen !== undefined) {
+    updates.previewUrl = payload.previewDokumen?.url ?? null;
+    updates.previewNama = payload.previewDokumen?.nama ?? null;
+    updates.previewTipe = payload.previewDokumen?.tipe ?? null;
+    updates.previewUkuran = payload.previewDokumen?.ukuran ?? null;
   }
 
   if (
@@ -378,5 +389,16 @@ export async function uploadAdminProductMedia(req: Request, res: Response) {
     success: true,
     message: "Gambar produk berhasil diunggah.",
     data: { urls },
+  });
+}
+
+export async function uploadAdminProductPreview(req: Request, res: Response) {
+  const { file } = req.body as UploadAdminProductPreviewInput;
+  const uploaded = await storeAdminProductPreviewFile(file);
+
+  res.status(201).json({
+    success: true,
+    message: "Dokumen preview berhasil diunggah.",
+    data: uploaded,
   });
 }
