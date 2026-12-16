@@ -14,13 +14,14 @@ interface ValidationSchemas {
  * Zod issues are returned as a 422 with a field-by-field list.
  */
 export function validate(schemas: ValidationSchemas) {
-  return (req: Request, _res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, next: NextFunction) => {
     try {
       if (schemas.body) {
         req.body = schemas.body.parse(req.body);
       }
       if (schemas.query) {
-        req.query = schemas.query.parse(req.query) as Request["query"];
+        // Express 5 exposes query as a getter. Keep the parsed values on this response.
+        res.locals.query = schemas.query.parse(req.query);
       }
       if (schemas.params) {
         req.params = schemas.params.parse(req.params) as Request["params"];

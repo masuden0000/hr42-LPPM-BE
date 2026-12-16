@@ -69,7 +69,7 @@ export async function createAddress(req: Request, res: Response) {
   });
 }
 
-export async function updateAddress(req: Request, res: Response) {
+export async function updateAddress(req: Request<{ id: string }>, res: Response) {
   const { id } = req.params;
   const payload = req.body as UpdateAddressInput;
   const userId = req.user!.id;
@@ -92,7 +92,7 @@ export async function updateAddress(req: Request, res: Response) {
   });
 }
 
-export async function deleteAddress(req: Request, res: Response) {
+export async function deleteAddress(req: Request<{ id: string }>, res: Response) {
   const { id } = req.params;
   const userId = req.user!.id;
 

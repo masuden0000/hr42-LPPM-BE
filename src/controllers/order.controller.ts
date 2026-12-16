@@ -185,8 +185,11 @@ export async function createOrder(req: Request, res: Response) {
   }
 
   const subtotal = lines.reduce((total, line) => total + line.lineTotal, 0);
-  const shippingFee = process.env.SHIPPING_FEE;
-  const adminFee = process.env.ADMIN_FEE;
+  const shippingFee = Number(process.env.SHIPPING_FEE);
+  const adminFee = Number(process.env.ADMIN_FEE);
+  if (![shippingFee, adminFee].every(fee => Number.isSafeInteger(fee) && fee >= 0)) {
+    throw new Error("Konfigurasi ongkir atau biaya admin tidak valid.");
+  }
   const total = subtotal + shippingFee + adminFee;
 
   const orderNumber = await generateUniqueOrderNumber();
@@ -267,7 +270,7 @@ export async function createOrder(req: Request, res: Response) {
 }
 
 export async function listOrders(req: Request, res: Response) {
-  const query = req.query as unknown as OrderListQuery;
+  const query = res.locals.query as OrderListQuery;
   const user = req.user!;
   const { page, limit, offset } = getPagination(query);
 
@@ -299,7 +302,7 @@ export async function listOrders(req: Request, res: Response) {
   });
 }
 
-export async function getOrderDetail(req: Request, res: Response) {
+export async function getOrderDetail(req: Request<{ id: string }>, res: Response) {
   const order = await requireOrderByIdentifier(req.params.id);
 
   if (req.user!.role !== "admin" && order.userId !== req.user!.id) {
@@ -315,7 +318,7 @@ export async function getOrderDetail(req: Request, res: Response) {
   });
 }
 
-export async function payOrder(req: Request, res: Response) {
+export async function payOrder(req: Request<{ id: string }>, res: Response) {
   const order = await requireOrderByIdentifier(req.params.id);
 
   if (order.userId !== req.user!.id) {
@@ -332,7 +335,12 @@ export async function payOrder(req: Request, res: Response) {
     .where(eq(orderItems.orderId, order.id));
 
   await db.transaction(async (tx) => {
-    for (const item of items) {
+    // Serialize confirmations for the same order before updating stock.
+    const [locked] = await tx.select().from(orders).where(eq(orders.id, order.id)).for("update");
+    if (!locked || !["pending_payment", "menunggu_pembayaran"].includes(locked.status)) {
+      throw new HttpError(409, "Pesanan sudah diproses.");
+    }
+    for (const item of items.sort((a, b) => (a.bookId ?? "").localeCompare(b.bookId ?? ""))) {
       if (!item.bookId) continue;
 
       const [book] = await tx

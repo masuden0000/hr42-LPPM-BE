@@ -23,7 +23,6 @@ import {
   users,
 } from "../db/schema";
 import { endOfDay, startOfDay } from "../lib/helpers";
-import { HttpError } from "../lib/http-error";
 import { requireOrderByIdentifier } from "../lib/order-helpers";
 import { getPagination, paginationMeta } from "../lib/pagination";
 import { serializeOrders } from "../lib/serializers";
@@ -33,7 +32,7 @@ import type {
 } from "../validators/schemas.js";
 
 export async function listAdminOrders(req: Request, res: Response) {
-  const query = req.query as unknown as AdminOrderListQuery;
+  const query = res.locals.query as AdminOrderListQuery;
   const { page, limit, offset } = getPagination(query);
   const conditions: SQL[] = [];
 
@@ -84,7 +83,7 @@ export async function listAdminOrders(req: Request, res: Response) {
   });
 }
 
-export async function getAdminOrder(req: Request, res: Response) {
+export async function getAdminOrder(req: Request<{ id: string }>, res: Response) {
   const order = await requireOrderByIdentifier(req.params.id);
   const [serialized] = await serializeOrders([order]);
 
@@ -95,7 +94,7 @@ export async function getAdminOrder(req: Request, res: Response) {
   });
 }
 
-export async function updateOrderStatus(req: Request, res: Response) {
+export async function updateOrderStatus(req: Request<{ id: string }>, res: Response) {
   const { status, note } = req.body as UpdateOrderStatusInput;
   const order = await requireOrderByIdentifier(req.params.id);
   const now = new Date();

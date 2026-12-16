@@ -73,7 +73,7 @@ async function buildAdminConditions(query: BookListQuery) {
 }
 
 export async function listAdminBooks(req: Request, res: Response) {
-  const query = req.query as unknown as BookListQuery;
+  const query = res.locals.query as BookListQuery;
   const { page, limit, offset } = getPagination(query);
   const where = await buildAdminConditions(query);
 
@@ -98,7 +98,7 @@ export async function listAdminBooks(req: Request, res: Response) {
   });
 }
 
-export async function getAdminBook(req: Request, res: Response) {
+export async function getAdminBook(req: Request<{ id: string }>, res: Response) {
   const book = await requireBookByIdentifier(req.params.id);
   const [serialized] = await serializeBooks([book]);
 
@@ -208,7 +208,7 @@ export async function createBook(req: Request, res: Response) {
   });
 }
 
-export async function updateBook(req: Request, res: Response) {
+export async function updateBook(req: Request<{ id: string }>, res: Response) {
   const current = await requireBookByIdentifier(req.params.id);
   const payload = req.body as UpdateBookInput;
 
@@ -330,7 +330,7 @@ export async function updateBook(req: Request, res: Response) {
   });
 }
 
-export async function updateBookStatus(req: Request, res: Response) {
+export async function updateBookStatus(req: Request<{ id: string }>, res: Response) {
   const book = await requireBookByIdentifier(req.params.id);
   const { status } = req.body as UpdateBookStatusInput;
 
@@ -349,7 +349,7 @@ export async function updateBookStatus(req: Request, res: Response) {
   });
 }
 
-export async function deleteBook(req: Request, res: Response) {
+export async function deleteBook(req: Request<{ id: string }>, res: Response) {
   const book = await requireBookByIdentifier(req.params.id);
 
   await db.delete(books).where(eq(books.id, book.id));

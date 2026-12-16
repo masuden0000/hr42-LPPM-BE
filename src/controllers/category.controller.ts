@@ -53,7 +53,7 @@ export async function createCategory(req: Request, res: Response) {
   });
 }
 
-export async function updateCategory(req: Request, res: Response) {
+export async function updateCategory(req: Request<{ id: string }>, res: Response) {
   const { id } = req.params;
   const payload = req.body as UpdateCategoryInput;
 
@@ -103,7 +103,7 @@ export async function updateCategory(req: Request, res: Response) {
   });
 }
 
-export async function deleteCategory(req: Request, res: Response) {
+export async function deleteCategory(req: Request<{ id: string }>, res: Response) {
   const { id } = req.params;
 
   const [category] = await db

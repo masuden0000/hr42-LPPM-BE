@@ -57,7 +57,7 @@ async function buildBookConditions(query: BookListQuery, onlyPublished: boolean)
 }
 
 export async function listBooks(req: Request, res: Response) {
-  const query = req.query as unknown as BookListQuery;
+  const query = res.locals.query as BookListQuery;
   const { page, limit, offset } = getPagination(query);
   const where = await buildBookConditions(query, true);
 
@@ -82,7 +82,7 @@ export async function listBooks(req: Request, res: Response) {
   });
 }
 
-export async function getBookDetail(req: Request, res: Response) {
+export async function getBookDetail(req: Request<{ id: string }>, res: Response) {
   const book = await requireBookByIdentifier(req.params.id);
 
   if (book.status !== "published") {

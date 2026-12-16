@@ -143,7 +143,7 @@ async function listSubmissions(
   res: Response,
   scope: "mine" | "admin",
 ) {
-  const query = req.query as unknown as SubmissionListQuery;
+  const query = res.locals.query as SubmissionListQuery;
   const { page, limit, offset } = getPagination(query);
   const conditions: SQL[] = [];
 
@@ -206,7 +206,7 @@ export async function listAdminSubmissions(req: Request, res: Response) {
   await listSubmissions(req, res, "admin");
 }
 
-export async function getSubmissionDetail(req: Request, res: Response) {
+export async function getSubmissionDetail(req: Request<{ id: string }>, res: Response) {
   const submission = await requireSubmissionByIdentifier(req.params.id);
 
   if (req.user!.role !== "admin" && submission.userId !== req.user!.id) {
@@ -243,7 +243,7 @@ async function setSubmissionStatus(
   return updated;
 }
 
-export async function updateSubmissionStatus(req: Request, res: Response) {
+export async function updateSubmissionStatus(req: Request<{ id: string }>, res: Response) {
   const { status } = req.body as UpdateSubmissionStatusInput;
   const submission = await requireSubmissionByIdentifier(req.params.id);
 
@@ -257,7 +257,7 @@ export async function updateSubmissionStatus(req: Request, res: Response) {
   });
 }
 
-export async function processSubmission(req: Request, res: Response) {
+export async function processSubmission(req: Request<{ id: string }>, res: Response) {
   const submission = await requireSubmissionByIdentifier(req.params.id);
   const updated = await setSubmissionStatus(submission, "diproses");
   const [serialized] = await serializeSubmissions([updated]);

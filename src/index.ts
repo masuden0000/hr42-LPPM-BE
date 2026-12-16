@@ -5,7 +5,7 @@ config({ path: '.env' }); // or .env.local
 
 const app = createApp();
 
-const server = app.listen(process.env.PORT, () => {
+const server = app.listen(Number(process.env.PORT || 8000), process.env.HOST || "127.0.0.1", () => {
   console.log(`[lppm-backend] listening on http://localhost:${process.env.PORT}`);
   console.log(`[lppm-backend] environment: ${process.env.NODE_ENV}`);
 });

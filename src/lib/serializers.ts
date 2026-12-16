@@ -1,4 +1,4 @@
-import { inArray } from "drizzle-orm";
+import { desc, inArray } from "drizzle-orm";
 
 import { db } from "../db";
 import {
@@ -9,6 +9,8 @@ import {
   categories,
   orderItems,
   payments,
+  shipments,
+  shipmentTrackingEvents,
   submissionAssets,
   submissionAuthors,
   submissionKeywords,
@@ -181,9 +183,10 @@ export async function serializeOrders(rows: OrderRow[]) {
 
   const ids = rows.map((row) => row.id);
 
-  const [itemRows, paymentRows] = await Promise.all([
+  const [itemRows, paymentRows, shipmentRows] = await Promise.all([
     db.select().from(orderItems).where(inArray(orderItems.orderId, ids)),
     db.select().from(payments).where(inArray(payments.orderId, ids)),
+    db.select().from(shipments).where(inArray(shipments.orderId, ids)),
   ]);
 
   const itemsMap = new Map<string, typeof itemRows>();
@@ -193,6 +196,21 @@ export async function serializeOrders(rows: OrderRow[]) {
     itemsMap.set(row.orderId, list);
   }
 
+  // Read tracking history once for all shipments on this page.
+  const events = shipmentRows.length
+    ? await db.select().from(shipmentTrackingEvents)
+        .where(inArray(shipmentTrackingEvents.shipmentId, shipmentRows.map(row => row.id)))
+        .orderBy(desc(shipmentTrackingEvents.occurredAt))
+    : [];
+  const history = new Map<string, {time: Date; label: string; location?: string}[]>();
+  for (const event of events) {
+    const list = history.get(event.shipmentId) ?? [];
+    list.push({time: event.occurredAt, label: event.description || event.status, location: event.location ?? undefined});
+    history.set(event.shipmentId, list);
+  }
+  const shippingMap = new Map(shipmentRows.map(row => [row.orderId, {
+    status: row.status, history: history.get(row.id) ?? [],
+  }]));
   const paymentMap = new Map(paymentRows.map((row) => [row.orderId, row]));
 
   return rows.map((order) => {
@@ -213,6 +231,12 @@ export async function serializeOrders(rows: OrderRow[]) {
         lineTotal: item.lineTotal,
       })),
       subtotal: order.subtotal,
+      shipping: {
+        courier: order.courierName ?? undefined,
+        trackingNumber: order.trackingNumber ?? undefined,
+        history: [],
+        ...shippingMap.get(order.id),
+      },
       shippingFee: order.shippingFee,
       adminFee: order.adminFee,
       biayaLayanan: order.adminFee,

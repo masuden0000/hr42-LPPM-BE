@@ -102,7 +102,7 @@ export async function addCartItem(req: Request, res: Response) {
 
   const existing = await findCartItem(cart.id, bookId);
 
-  if (existing && existing.qty + qty > book.stok) {
+  if ((existing?.qty ?? 0) + qty > book.stok) {
     throw new HttpError(409, "Jumlah melebihi stok tersedia.");
   }
 
@@ -127,7 +127,7 @@ export async function addCartItem(req: Request, res: Response) {
   });
 }
 
-export async function updateCartItem(req: Request, res: Response) {
+export async function updateCartItem(req: Request<{ bookId: string }>, res: Response) {
   const { bookId } = req.params;
   const { qty } = req.body as UpdateCartItemInput;
   const cart = await getOrCreateCart(req.user!.id);
@@ -170,7 +170,7 @@ export async function updateCartItem(req: Request, res: Response) {
   });
 }
 
-export async function removeCartItem(req: Request, res: Response) {
+export async function removeCartItem(req: Request<{ bookId: string }>, res: Response) {
   const { bookId } = req.params;
   const cart = await getOrCreateCart(req.user!.id);
 

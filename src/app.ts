@@ -7,7 +7,8 @@ const env = {
   NODE_ENV: process.env.NODE_ENV ?? "development",
 };
 
-const corsOrigins = (process.env.CORS_ORIGINS ?? "")
+const localOrigins = env.NODE_ENV === "development" ? "http://localhost:3000,http://127.0.0.1:3000" : "";
+const corsOrigins = (process.env.CORS_ORIGINS ?? localOrigins)
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);

@@ -5,10 +5,10 @@ migrations
 docker-compose.yml
 Dockerfile*
 eslint.config.mjs
-tsconfig.json
+/src/tsconfig.json
 Test.ts
 .dockerignore
-drizzle.config.ts
+/src/drizzle.config.ts
 *.txt
 /postman
 .postman
