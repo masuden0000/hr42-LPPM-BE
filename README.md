@@ -36,7 +36,7 @@ Pengaturan tambahan mencakup `HOST`, `DATABASE_SSL`, `DATABASE_POOL_MAX` (defaul
 | `src/db/index.ts`, `src/db/seed.ts` | Konfigurasi pool `postgres.js` (`prepare: false`) dan data contoh |
 | `src/lib` | Serializer paralel, pagination, JWT, password, upload Supabase Storage (`submission-media.ts`), event bus SSE |
 | `src/constants.ts` | Nilai enum status/role bersama schema dan validator |
-| `tests/routes.cjs` | Pengujian integrasi HTTP (`48` route unik `/api/v1`) di dalam transaksi rollback |
+| `tests/routes.cjs` | Pengujian integrasi HTTP (`49` route unik `/api/v1`) di dalam transaksi rollback |
 
 ## Kontrak HTTP
 
@@ -53,7 +53,7 @@ Seluruh path berikut diawali **`/api/v1`**:
 | --- | --- |
 | Health | `GET /health` |
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/admin/login`, `/auth/forgot-password`, `/auth/verify-otp`, `/auth/reset-password`, `/auth/logout`; `GET /auth/me` |
-| Profil dan alamat | `PATCH /profile`, `PATCH /profile/password`; `GET/POST /addresses`, `PATCH/DELETE /addresses/:id` |
+| Profil dan alamat | `PATCH /profile`, `PATCH /profile/password`, `PATCH /profile/email`; `GET/POST /addresses`, `PATCH/DELETE /addresses/:id` |
 | Katalog publik | `GET /books`, `GET /books/:id` (`slug` atau UUID), `GET /categories` |
 | Keranjang | `GET/DELETE /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:bookId` |
 | Pesanan pembeli | `GET/POST /orders`, `GET /orders/:id` (`orderNumber` atau UUID), `POST /orders/:id/pay` |
@@ -87,4 +87,4 @@ Contoh respons `GET /api/v1/health`:
 - `npm run build` menjalankan `eslint src && tsc`.
 - `npm run db:generate` membuat migrasi Drizzle dari `src/db/schema.ts`; `npm run db:migrate` menerapkannya; `npm run db:seed` mengisi data contoh (bukan mekanisme reset password akun lama).
 - Jaga sinkronisasi `src/db/schema.ts` dengan Supabase (`fgizgwliobuhnjmvgqxb`), pertahankan RLS + policy `backend_only_deny_client` di seluruh 21 tabel `public`, dan jalankan pemeriksaan `get_issues` Supabase setiap kali mengubah skema.
-- `npm run test:routes` membangun aplikasi lalu menguji **`48` route unik `/api/v1`** terhadap database dalam transaksi yang di-rollback. Route `POST /submissions/public`, `POST /admin/uploads/*`, dan SSE `/admin/submissions/stream` diuji secara terpisah karena melibatkan penyimpanan objek/stream terbuka.
+- `npm run test:routes` membangun aplikasi lalu menguji **`49` route unik `/api/v1`** terhadap database dalam transaksi yang di-rollback. Route `POST /submissions/public`, `POST /admin/uploads/*`, dan SSE `/admin/submissions/stream` diuji secara terpisah karena melibatkan penyimpanan objek/stream terbuka.

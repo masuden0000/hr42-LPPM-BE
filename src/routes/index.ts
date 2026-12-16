@@ -38,6 +38,7 @@ import {
   updateBookStatusSchema,
   updateCartItemSchema,
   updateCategorySchema,
+  updateEmailSchema,
   updateOrderStatusSchema,
   updatePasswordSchema,
   updateProfileSchema,
@@ -106,6 +107,12 @@ router.patch(
   requireAuth,
   validate({ body: updatePasswordSchema }),
   asyncHandler(profileController.updatePassword),
+);
+router.patch(
+  "/profile/email",
+  requireAuth,
+  validate({ body: updateEmailSchema }),
+  asyncHandler(profileController.updateEmail),
 );
 
 /* -------------------------------------------------------------------------- */

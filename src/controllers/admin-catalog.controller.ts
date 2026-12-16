@@ -144,6 +144,14 @@ export async function createBook(req: Request, res: Response) {
       : coverUrl
         ? [coverUrl]
         : [];
+  if (payload.status === "published") {
+    if (images.length === 0) {
+      throw new HttpError(422, "Minimal satu gambar produk wajib diunggah.");
+    }
+    if (!payload.previewDokumen?.url) {
+      throw new HttpError(422, "Dokumen preview (PDF) wajib diunggah.");
+    }
+  }
   const submissionId = payload.submissionId
     ? await resolveSubmissionId(payload.submissionId)
     : null;
@@ -261,6 +269,9 @@ export async function updateBook(req: Request<{ id: string }>, res: Response) {
   if (payload.tinggi !== undefined) updates.tinggi = payload.tinggi;
 
   if (payload.gambarProduk !== undefined) {
+    if (payload.gambarProduk.length === 0) {
+      throw new HttpError(422, "Minimal satu gambar produk wajib diunggah.");
+    }
     updates.coverUrl = payload.coverUrl ?? payload.gambarProduk[0] ?? "";
   } else if (payload.coverUrl !== undefined) {
     updates.coverUrl = payload.coverUrl;
@@ -270,6 +281,9 @@ export async function updateBook(req: Request<{ id: string }>, res: Response) {
     updates.penulis = payload.daftarPenulis[0];
   }
   if (payload.previewDokumen !== undefined) {
+    if (payload.previewDokumen === null) {
+      throw new HttpError(422, "Dokumen preview (PDF) wajib diunggah.");
+    }
     updates.previewUrl = payload.previewDokumen?.url ?? null;
     updates.previewNama = payload.previewDokumen?.nama ?? null;
     updates.previewTipe = payload.previewDokumen?.tipe ?? null;

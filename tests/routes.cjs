@@ -40,7 +40,9 @@ async function exercise(base, adminEmail, password, group) {
     await request("POST", "/auth/reset-password", null, {email,password});
     await request("POST", "/auth/login", null, {email,password});
     await request("PATCH","/profile/password",admin,{currentPassword:password,newPassword:password+"B"});
-    await request("POST","/auth/admin/login",null,{email:adminEmail,password:password+"B"});
+    const altAdminEmail = "alt-" + email;
+    await request("PATCH","/profile/email",admin,{currentPassword:password+"B",newEmail:altAdminEmail});
+    await request("POST","/auth/admin/login",null,{email:altAdminEmail,password:password+"B"});
     await request("POST","/auth/logout",admin);
     return;
   }
@@ -127,7 +129,7 @@ async function testGroup(group) {
 async function main() {
   try {
     for (const group of ["account", "catalog", "orders"]) await testGroup(group);
-    assert.equal(paths.size, 48);
+    assert.equal(paths.size, 49);
     console.log(paths.size + " unique /api/v1 routes passed.");
   } finally {
     await connection.sqlClient.end();

@@ -8,6 +8,7 @@ import { hashPassword, verifyPassword } from "../lib/password";
 import { invalidateAuthUserCache, primeAuthUserCache } from "../middleware/auth.js";
 import {
   changeAdminPasswordSchema,
+  type UpdateEmailInput,
   type UpdatePasswordInput,
   type UpdateProfileInput,
 } from "../validators/schemas.js";
@@ -97,4 +98,54 @@ export async function updatePassword(req: Request, res: Response) {
   invalidateAuthUserCache(userId);
 
   res.json({ success: true, message: "Password berhasil diperbarui." });
+}
+
+export async function updateEmail(req: Request, res: Response) {
+  const userId = req.user!.id;
+  const { currentPassword, newEmail } = req.body as UpdateEmailInput;
+  const cleanEmail = newEmail.trim().toLowerCase();
+
+  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (!user) {
+    throw new HttpError(404, "Pengguna tidak ditemukan.");
+  }
+
+  if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+    throw new HttpError(400, "Password saat ini salah.");
+  }
+
+  if (user.email.toLowerCase() === cleanEmail) {
+    throw new HttpError(422, "Email baru tidak boleh sama dengan email saat ini.");
+  }
+
+  const [emailOwner] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.email, cleanEmail), ne(users.id, userId)))
+    .limit(1);
+
+  if (emailOwner) {
+    throw new HttpError(409, "Email sudah digunakan akun lain.");
+  }
+
+  const [updated] = await db
+    .update(users)
+    .set({
+      email: cleanEmail,
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, userId))
+    .returning();
+
+  if (!updated) {
+    throw new HttpError(404, "Pengguna tidak ditemukan.");
+  }
+
+  primeAuthUserCache(updated);
+
+  res.json({
+    success: true,
+    message: "Email berhasil diperbarui.",
+    data: await toPublicUser(updated),
+  });
 }

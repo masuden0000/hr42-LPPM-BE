@@ -69,6 +69,11 @@ export const updateProfileSchema = z.object({
   email: z.string().trim().email("Format email tidak valid.").max(255),
 });
 
+export const updateEmailSchema = z.object({
+  currentPassword: z.string().min(1, "Password saat ini wajib diisi."),
+  newEmail: z.string().trim().email("Format email baru tidak valid.").max(255),
+});
+
 export const updatePasswordSchema = z
   .object({
     password: z.string().min(6, "Kata sandi minimal 6 karakter.").max(128).optional(),
@@ -413,6 +418,7 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type UpdateEmailInput = z.infer<typeof updateEmailSchema>;
 export type UpdatePasswordInput = z.infer<typeof updatePasswordSchema>;
 export type ChangeAdminPasswordInput = z.infer<typeof changeAdminPasswordSchema>;
 export type AddressPayloadInput = z.infer<typeof addressPayloadSchema>;
