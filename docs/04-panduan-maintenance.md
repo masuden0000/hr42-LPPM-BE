@@ -18,11 +18,14 @@
 - [ ] Perubahan auth/email/password/role memanggil `primeAuthUserCache` atau `invalidateAuthUserCache`.
 - [ ] Query serializer & list menggunakan `Promise.all` agar tidak terjadi query waterfall ke `ap-southeast-2`.
 - [ ] Jika menyentuh skema Drizzle (`src/db/schema.ts`), selaraskan migrasi Supabase + RLS `backend_only_deny_client`, lalu periksa via `get_issues`.
-- [ ] Unggahan media Storage (`POST /submissions/public`, `POST /admin/uploads/*`) & SSE `/admin/submissions/stream` diuji secara terpisah karena tidak dijalankan di `tests/routes.cjs`.
+- [ ] Penandatanganan + direct upload ke Supabase Storage (`POST /submissions/public/sign-upload`, `POST /admin/uploads/*/sign`) & SSE `/admin/submissions/stream` diuji secara terpisah karena penandatanganan live Storage tidak dipanggil dalam `tests/routes.cjs`.
 - [ ] `npm run build` dan `npm run test:routes` (`50` route) lulus 100%, dan `GET http://localhost:8001/api/v1/health` mengembalikan `200`.
 
 ## Riwayat Perubahan Backend (Changelog)
 
+- **2026-12-18 (Migrasi Direct Upload Supabase Storage via Signed Upload URL):**
+  - Mengganti alur unggah media base64 (`25mb`/`35mb`/`36mb` proxy lewat server) dengan generator Signed Upload URL terpusat (`createSignedUploadUrls` di `src/core/storage/supabase-storage.ts`) untuk `POST /api/v1/submissions/public/sign-upload`, `POST /api/v1/admin/uploads/product-images/sign`, dan `POST /api/v1/admin/uploads/product-preview/sign`.
+  - Menyeragamkan batas `express.json({ limit: "2mb" })` di `src/app.ts` serta memperbarui `POST /api/v1/submissions/public` agar menerima metadata + `aset` URL hasil direct upload secara langsung.
 - **2026-12-18 (Pembukaan Akses Intake `POST /submissions/public` Tanpa Guard Auth):**
   - Melepas `requireAuth, requireAdmin` khusus pada `POST /api/v1/submissions/public` di `src/modules/submissions/submission.routes.ts` agar jembatan pengajuan data dari admin publisher ke admin e-commerce dapat mengirim langsung tanpa sesi admin (`POST /submissions`, `GET /submissions`, `GET /submissions/:id`, dan `/admin/submissions*` tetap wajib token admin; `tests/routes.cjs` diperbarui).
 - **2026-12-18 (Standardisasi Struktur `src/core/`, `src/routes/`, `src/modules/admin/` & Dokumentasi `docs/01..04`):**

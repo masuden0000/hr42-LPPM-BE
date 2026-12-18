@@ -69,6 +69,11 @@ async function exercise(base, adminEmail, password, group) {
   await request("GET","/categories");
   let submissionId;
   if (group === "catalog") {
+    await request("POST", "/submissions/public/sign-upload", null, { files: [] }, 422);
+    await request("POST", "/admin/uploads/product-images/sign", admin, { files: [] }, 422);
+    await request("POST", "/admin/uploads/product-preview/sign", admin, {
+      file: { filename: "bukan-pdf.txt", mimeType: "text/plain", sizeBytes: 64 },
+    }, 422);
     await request("POST", "/submissions/public", null, {}, 422);
     await request("POST", "/submissions/public", null, {
       judulKarya: name + " Publik",

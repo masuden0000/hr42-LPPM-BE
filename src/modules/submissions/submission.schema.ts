@@ -69,12 +69,22 @@ function parseOptionalCurrencyInt(value: unknown): number | undefined {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
-export const publicSubmissionFileSchema = z.object({
-  filename: z.string().trim().min(1).max(255),
-  mimeType: z.string().trim().min(1).max(160).default("application/octet-stream"),
-  sizeBytes: z.coerce.number().int().nonnegative().optional(),
-  contentBase64: z.string().trim().min(1),
-  isPreview: z.boolean().optional().default(false),
+export const signPublicSubmissionUploadSchema = z.object({
+  files: z
+    .array(
+      z.object({
+        filename: z.string().trim().min(1).max(255),
+        mimeType: z.string().trim().min(1).max(160).default("application/octet-stream"),
+        sizeBytes: z.coerce.number().int().positive("Ukuran berkas tidak valid."),
+        isPreview: z.boolean().optional().default(false),
+      }),
+    )
+    .min(1, "Pilih minimal satu berkas untuk diunggah.")
+    .max(15, "Maksimal 15 berkas per pengajuan."),
+});
+
+export const publicSubmissionAssetSchema = submissionAssetSchema.extend({
+  url: z.string().trim().url("URL aset tidak valid."),
 });
 
 export const publicSubmissionSchema = z
@@ -94,7 +104,7 @@ export const publicSubmissionSchema = z
     harga: z.preprocess(parseOptionalCurrencyInt, z.number().int().nonnegative().optional()),
     deskripsi: z.string().trim().min(1, "Deskripsi karya wajib diisi.").max(5000),
     kataKunci: z.preprocess(splitCommaList, z.array(z.string().min(1)).max(30)).default([]),
-    files: z.array(publicSubmissionFileSchema).max(15).default([]),
+    aset: z.array(publicSubmissionAssetSchema).max(15).default([]),
   })
   .refine((value) => Boolean(value.penulis?.trim() || value.daftarPenulis[0]), {
     message: "Minimal satu penulis wajib diisi.",
@@ -104,4 +114,5 @@ export const publicSubmissionSchema = z
 export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;
 export type SubmissionListQuery = z.infer<typeof submissionListQuerySchema>;
 export type UpdateSubmissionStatusInput = z.infer<typeof updateSubmissionStatusSchema>;
+export type SignPublicSubmissionUploadInput = z.infer<typeof signPublicSubmissionUploadSchema>;
 export type PublicSubmissionInput = z.infer<typeof publicSubmissionSchema>;

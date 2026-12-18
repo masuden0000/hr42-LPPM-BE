@@ -3,10 +3,7 @@ import type { Request, Response } from "express";
 
 import { HttpError } from "../../core/http/http-error";
 import { getPagination, paginationMeta } from "../../core/http/pagination";
-import {
-  storeAdminProductImages,
-  storeAdminProductPreviewFile,
-} from "../../core/storage/supabase-storage";
+import { createSignedUploadUrls } from "../../core/storage/supabase-storage";
 import { db } from "../../db";
 import {
   bookAuthors,
@@ -479,24 +476,28 @@ export async function deleteBook(req: Request<{ id: string }>, res: Response) {
   res.json({ success: true, message: "Produk berhasil dihapus." });
 }
 
-export async function uploadAdminProductMedia(req: Request, res: Response) {
+export async function signAdminProductImagesUpload(req: Request, res: Response) {
   const { files } = req.body as UploadAdminProductMediaInput;
-  const urls = await storeAdminProductImages(files);
+  const uploads = await createSignedUploadUrls(
+    files.map((file) => ({ purpose: "product-image", file })),
+  );
 
   res.status(201).json({
     success: true,
-    message: "Gambar produk berhasil diunggah.",
-    data: { urls },
+    message: "Signed upload URL gambar produk berhasil dibuat.",
+    data: { uploads },
   });
 }
 
-export async function uploadAdminProductPreview(req: Request, res: Response) {
+export async function signAdminProductPreviewUpload(req: Request, res: Response) {
   const { file } = req.body as UploadAdminProductPreviewInput;
-  const uploaded = await storeAdminProductPreviewFile(file);
+  const [signed] = await createSignedUploadUrls([
+    { purpose: "product-preview", file },
+  ]);
 
   res.status(201).json({
     success: true,
-    message: "Dokumen preview berhasil diunggah.",
-    data: uploaded,
+    message: "Signed upload URL dokumen preview berhasil dibuat.",
+    data: signed,
   });
 }

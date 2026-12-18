@@ -1,4 +1,4 @@
-import express, { Router } from "express";
+import { Router } from "express";
 
 import { asyncHandler } from "../../core/http/async-handler";
 import { idParamSchema } from "../../core/http/validation";
@@ -8,6 +8,7 @@ import * as submissionController from "./submission.controller";
 import {
   createSubmissionSchema,
   publicSubmissionSchema,
+  signPublicSubmissionUploadSchema,
   submissionListQuerySchema,
   updateSubmissionStatusSchema,
 } from "./submission.schema";
@@ -15,8 +16,13 @@ import {
 export const publicSubmissionsRouter = Router();
 
 publicSubmissionsRouter.post(
+  "/public/sign-upload",
+  validate({ body: signPublicSubmissionUploadSchema }),
+  asyncHandler(submissionController.signPublicSubmissionUpload),
+);
+
+publicSubmissionsRouter.post(
   "/public",
-  express.json({ limit: "35mb" }),
   validate({ body: publicSubmissionSchema }),
   asyncHandler(submissionController.createPublicSubmission),
 );

@@ -17,7 +17,7 @@ Dokumen ini menjelaskan peta folder, alur permintaan HTTP, dan tanggung jawab ma
 
 ```text
 Client (FE)
-  └─▶ src/app.ts (Helmet, CORS, JSON parser 2mb + bypass route upload besar, static /uploads)
+  └─▶ src/app.ts (Helmet, CORS, JSON parser 2mb seragam, static /uploads)
        └─▶ src/routes/index.ts (mount seluruh router domain di /api/v1 dan /api/v1/admin)
             └─▶ core/middleware/auth & validate (JWT + authUserCache + validasi Zod)
                  └─▶ modules/<domain>/*.controller.ts (logika bisnis & transaksi Drizzle)
@@ -30,7 +30,7 @@ Client (FE)
 
 | Lokasi | Tanggung jawab |
 | --- | --- |
-| `src/index.ts`, `src/app.ts` | Bootstrap HTTP server, CORS, batas body parser `2mb` (bypass `/api/v1/submissions/public`, `/api/v1/admin/uploads/*`), static `/uploads`, error middleware |
+| `src/index.ts`, `src/app.ts` | Bootstrap HTTP server, CORS, JSON body parser `2mb` seragam, static `/uploads`, error middleware |
 | `src/routes/index.ts` | Agregator tipis (~35 baris) yang memasang `/health`, `/auth`, `/` (`accountRouter`, `catalogRouter`), `/cart`, `/orders`, `/submissions`, dan `/admin` (`adminRouter`, `adminOrdersRouter`, `adminSubmissionsRouter`) |
 | `src/core/env.ts` | Validasi Zod terpusat untuk seluruh environment variable |
 | `src/core/constants.ts` | Enum status & role, `VA_PREFIX`, `CHECKOUT_COURIER`, `MAX_ORDER_ITEM_QUANTITY` |
@@ -38,7 +38,7 @@ Client (FE)
 | `src/core/http/` | `async-handler.ts`, `http-error.ts`, `pagination.ts`, `validation.ts` |
 | `src/core/security/` | `jwt.ts` (sign/verify token) & `password.ts` (bcryptjs hash/compare) |
 | `src/core/middleware/` | `auth.ts` (`requireAuth` dengan `authUserCache` TTL `60s`, `requireAdmin`), `validate.ts`, `error-handler.ts` |
-| `src/core/storage/supabase-storage.ts` | Unggah & validasi gambar produk (`JPG/PNG/WEBP`) & dokumen preview (`PDF`) ke Supabase Storage (`pengajuan-media`, `produk-media`) atau fallback lokal non-prod |
+| `src/core/storage/supabase-storage.ts` | Validasi metadata & generator Signed Upload URL (`pengajuan-media`, `produk-media`) untuk direct upload ke Supabase Storage |
 | `src/core/utils/format.ts` | `isUuid`, `slugify`, `formatDateId`, `startOfDay`, `endOfDay`, `uniqueStrings` |
 | `src/db/` | `index.ts` (pool `postgres.js` `max = 8/10`, `prepare: false`), `schema.ts` (21 tabel Drizzle + GIN `pg_trgm`), `seed.ts` |
 | `src/modules/auth/` | `auth.routes.ts`, `auth.controller.ts`, `auth.schema.ts` (registrasi, login user & admin, OTP reset password, me, logout) |

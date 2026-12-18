@@ -44,10 +44,12 @@ erDiagram
 
 ## Supabase Storage (`src/core/storage/supabase-storage.ts`)
 
+Seluruh unggahan media memakai pola **Direct Upload (*Signed Upload URL*)**: FE mengirim metadata berkas ke endpoint `/sign` / `/sign-upload`, BE memvalidasi format & batas ukuran lalu menerbitkan `signedUrl` + `publicUrl` dari Supabase Storage (`SUPABASE_SERVICE_ROLE_KEY`), dan browser mengunggah biner langsung ke Supabase Storage via HTTP `PUT` (`cache-control: 31536000`).
+
 | Bucket | Penggunaan | Aturan Validasi |
 | --- | --- | --- |
-| `pengajuan-media` | Berkas pengajuan publikasi (`POST /submissions/public`) | Maks. 15 file per pengajuan, maks. `25 MB`/file (`JPG/PNG/WEBP` atau `PDF` untuk preview) |
-| `produk-media` | Gambar produk (`<YYYY-MM-DD>/*`) & preview PDF (`previews/<YYYY-MM-DD>/*`) | Gambar: 1–10 file, maks. `5 MB`/file (`JPG/PNG/WEBP`); Preview: 1 file maks. `25 MB` (khusus `PDF`) |
+| `pengajuan-media` | Berkas pengajuan publikasi (`submissions/<YYYY-MM-DD>/*` & `submissions/previews/<YYYY-MM-DD>/*`) via `/submissions/public/sign-upload` + `/submissions/public` | Maks. 15 file per pengajuan, maks. `25 MB`/file (`JPG/PNG/WEBP` atau `PDF` untuk preview) |
+| `produk-media` | Gambar produk (`<YYYY-MM-DD>/*`) & preview PDF (`previews/<YYYY-MM-DD>/*`) via `/admin/uploads/*-sign` | Gambar: 1–10 file, maks. `5 MB`/file (`JPG/PNG/WEBP`); Preview: 1 file maks. `25 MB` (khusus `PDF`) |
 
 ## Benchmark Terukur DB & Optimasi Latensi
 

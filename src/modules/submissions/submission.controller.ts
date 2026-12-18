@@ -15,7 +15,7 @@ import type { Request, Response } from "express";
 
 import { HttpError } from "../../core/http/http-error";
 import { getPagination, paginationMeta } from "../../core/http/pagination";
-import { storeSubmissionMediaFiles } from "../../core/storage/supabase-storage";
+import { createSignedUploadUrls } from "../../core/storage/supabase-storage";
 import { endOfDay, formatDateId, isUuid, startOfDay } from "../../core/utils/format";
 import { db } from "../../db";
 import {
@@ -30,6 +30,7 @@ import { submissionEvents } from "./submission-events";
 import type {
   CreateSubmissionInput,
   PublicSubmissionInput,
+  SignPublicSubmissionUploadInput,
   SubmissionListQuery,
   UpdateSubmissionStatusInput,
 } from "./submission.schema";
@@ -203,6 +204,22 @@ export async function createSubmission(req: Request, res: Response) {
   });
 }
 
+export async function signPublicSubmissionUpload(req: Request, res: Response) {
+  const { files } = req.body as SignPublicSubmissionUploadInput;
+  const uploads = await createSignedUploadUrls(
+    files.map((file) => ({
+      purpose: file.isPreview ? "submission-preview" : "submission-image",
+      file,
+    })),
+  );
+
+  res.status(201).json({
+    success: true,
+    message: "Signed upload URL lampiran pengajuan berhasil dibuat.",
+    data: { uploads },
+  });
+}
+
 export async function createPublicSubmission(req: Request, res: Response) {
   const input = req.body as PublicSubmissionInput;
 
@@ -219,8 +236,6 @@ export async function createPublicSubmission(req: Request, res: Response) {
     throw new HttpError(422, "Kategori tidak ditemukan di daftar kategori aktif.");
   }
 
-  const uploadedAssets = await storeSubmissionMediaFiles(kode, input.files);
-
   const serialized = await insertSubmissionRecord({
     kode,
     userId: null,
@@ -233,7 +248,7 @@ export async function createPublicSubmission(req: Request, res: Response) {
     harga: input.harga ?? null,
     deskripsi: input.deskripsi,
     kataKunci: input.kataKunci,
-    aset: uploadedAssets,
+    aset: input.aset,
   });
 
   res.status(201).json({

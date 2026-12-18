@@ -1,4 +1,4 @@
-import express, { Router } from "express";
+import { Router } from "express";
 
 import { asyncHandler } from "../../core/http/async-handler";
 import { idParamSchema } from "../../core/http/validation";
@@ -22,16 +22,14 @@ import {
 export const adminRouter = Router();
 
 adminRouter.post(
-  "/uploads/product-images",
-  express.json({ limit: "25mb" }),
+  "/uploads/product-images/sign",
   validate({ body: uploadAdminProductMediaSchema }),
-  asyncHandler(adminCatalogController.uploadAdminProductMedia),
+  asyncHandler(adminCatalogController.signAdminProductImagesUpload),
 );
 adminRouter.post(
-  "/uploads/product-preview",
-  express.json({ limit: "36mb" }),
+  "/uploads/product-preview/sign",
   validate({ body: uploadAdminProductPreviewSchema }),
-  asyncHandler(adminCatalogController.uploadAdminProductPreview),
+  asyncHandler(adminCatalogController.signAdminProductPreviewUpload),
 );
 
 adminRouter.get(

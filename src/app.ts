@@ -25,17 +25,7 @@ export function createApp() {
       allowedHeaders: ["Content-Type", "Authorization"],
     }),
   );
-  app.use((req, res, next) => {
-    if (
-      req.path.startsWith("/api/v1/submissions/public") ||
-      req.path.startsWith("/api/v1/admin/uploads/product-images") ||
-      req.path.startsWith("/api/v1/admin/uploads/product-preview")
-    ) {
-      next();
-      return;
-    }
-    express.json({ limit: "2mb" })(req, res, next);
-  });
+  app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: true }));
   app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
 
