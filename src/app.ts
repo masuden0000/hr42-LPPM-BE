@@ -4,17 +4,9 @@ import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 
-const env = {
-  NODE_ENV: process.env.NODE_ENV ?? "development",
-};
-
-const localOrigins = env.NODE_ENV === "development" ? "http://localhost:3000,http://127.0.0.1:3000" : "";
-const corsOrigins = (process.env.CORS_ORIGINS ?? localOrigins)
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-import { errorHandler, notFoundHandler } from "./middleware/error-handler";
-import routes from "./routes";
+import { env } from "./core/env";
+import { errorHandler, notFoundHandler } from "./core/middleware/error-handler";
+import apiRouter from "./routes";
 
 export function createApp() {
   const app = express();
@@ -27,7 +19,7 @@ export function createApp() {
   );
   app.use(
     cors({
-      origin: corsOrigins,
+      origin: env.corsOrigins,
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
@@ -59,7 +51,7 @@ export function createApp() {
     });
   });
 
-  app.use("/api/v1", routes);
+  app.use("/api/v1", apiRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

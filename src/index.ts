@@ -1,13 +1,12 @@
+import { env } from "./core/env";
 import { createApp } from "./app";
 import { sqlClient } from "./db";
-import { config } from 'dotenv';
-config({ path: '.env' }); // or .env.local
 
 const app = createApp();
 
-const server = app.listen(Number(process.env.PORT || 8000), process.env.HOST || "127.0.0.1", () => {
-  console.log(`[lppm-backend] listening on http://localhost:${process.env.PORT}`);
-  console.log(`[lppm-backend] environment: ${process.env.NODE_ENV}`);
+const server = app.listen(env.PORT, env.HOST, () => {
+  console.log(`[lppm-backend] listening on http://${env.HOST}:${env.PORT}`);
+  console.log(`[lppm-backend] environment: ${env.NODE_ENV}`);
 });
 
 async function shutdown(signal: string) {

@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const connection = require("../dist/db");
 const { users } = require("../dist/db/schema");
-const { hashPassword } = require("../dist/lib/password");
+const { hashPassword } = require("../dist/core/security/password");
 const { createApp } = require("../dist/app");
 
 const paths = new Set();
@@ -69,9 +69,13 @@ async function exercise(base, adminEmail, password, group) {
   await request("GET","/categories");
   let submissionId;
   if (group === "catalog") {
-    await request("POST", "/submissions/public", null, {}, 401);
-    await request("POST", "/submissions/public", user, {}, 403);
-    await request("POST", "/submissions/public", admin, {}, 422);
+    await request("POST", "/submissions/public", null, {}, 422);
+    await request("POST", "/submissions/public", null, {
+      judulKarya: name + " Publik",
+      kategori: name,
+      penulis: "Admin Publisher",
+      deskripsi: "Pengiriman lintas sistem tanpa sesi admin e-commerce",
+    }, 201);
     await request("POST", "/submissions", user, {}, 403);
     await request("GET", "/submissions", user, undefined, 403);
     const submission = await request("POST","/submissions",admin,{judulKarya:name,kategori:name,penulis:"Penguji",deskripsi:"Pengujian endpoint"});
@@ -198,7 +202,7 @@ async function testGroup(group) {
 async function main() {
   try {
     for (const group of ["account", "catalog", "orders"]) await testGroup(group);
-    assert.equal(paths.size, 49);
+    assert.equal(paths.size, 50);
     console.log(paths.size + " unique /api/v1 routes passed.");
   } finally {
     await connection.sqlClient.end();

@@ -14,9 +14,9 @@ import {
   submissions,
   users,
 } from "./schema.js";
-import type { ProductStatus } from "../constants.js";
-import { slugify } from "../lib/helpers.js";
-import { hashPassword } from "../lib/password.js";
+import type { ProductStatus } from "../core/constants";
+import { slugify } from "../core/utils/format";
+import { hashPassword } from "../core/security/password";
 
 const ADMIN_EMAIL = "admin@upnvj.ac.id";
 const ADMIN_PASSWORD = "admin123";

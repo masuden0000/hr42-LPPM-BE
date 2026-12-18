@@ -20,7 +20,7 @@ import {
   PRODUCT_STATUS_VALUES,
   SUBMISSION_STATUS_VALUES,
   USER_ROLE_VALUES,
-} from "../constants";
+} from "../core/constants";
 
 /* -------------------------------------------------------------------------- */
 /* Enums                                                                      */
