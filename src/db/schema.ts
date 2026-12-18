@@ -190,7 +190,6 @@ export const books = pgTable(
     judul: varchar("judul", { length: 300 }).notNull(),
     penulis: varchar("penulis", { length: 200 }).notNull(),
     harga: integer("harga").notNull().default(0),
-    stok: integer("stok").notNull().default(0),
     coverUrl: text("cover_url").notNull(),
     categoryId: uuid("category_id").references(() => categories.id, {
       onDelete: "set null",

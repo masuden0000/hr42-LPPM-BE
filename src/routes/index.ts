@@ -19,6 +19,7 @@ import {
   adminOrderListQuerySchema,
   bookIdParamSchema,
   bookListQuerySchema,
+  bookSearchQuerySchema,
   bulkDeleteCategoriesSchema,
   bulkDiscountBooksSchema,
   categoryPayloadSchema,
@@ -39,7 +40,6 @@ import {
   updateCartItemSchema,
   updateCategorySchema,
   updateEmailSchema,
-  updateOrderStatusSchema,
   updatePasswordSchema,
   updateProfileSchema,
   updateSubmissionStatusSchema,
@@ -149,6 +149,12 @@ router.get(
   asyncHandler(catalogController.listBooks),
 );
 router.get(
+  "/books/search",
+  validate({ query: bookSearchQuerySchema }),
+  asyncHandler(catalogController.searchBooks),
+);
+router.get("/book-collections", asyncHandler(catalogController.getBookCollections));
+router.get(
   "/books/:id",
   validate({ params: idParamSchema }),
   asyncHandler(catalogController.getBookDetail),
@@ -210,8 +216,10 @@ router.post(
 );
 
 /* -------------------------------------------------------------------------- */
-/* Submissions (authenticated & public form)                                  */
+/* Internal submissions (legacy URLs)                                        */
 /* -------------------------------------------------------------------------- */
+
+router.use("/submissions", requireAuth, requireAdmin);
 
 router.post(
   "/submissions/public",
@@ -221,19 +229,16 @@ router.post(
 );
 router.post(
   "/submissions",
-  requireAuth,
   validate({ body: createSubmissionSchema }),
   asyncHandler(submissionController.createSubmission),
 );
 router.get(
   "/submissions",
-  requireAuth,
   validate({ query: submissionListQuerySchema }),
   asyncHandler(submissionController.listMySubmissions),
 );
 router.get(
   "/submissions/:id",
-  requireAuth,
   validate({ params: idParamSchema }),
   asyncHandler(submissionController.getSubmissionDetail),
 );
@@ -329,11 +334,6 @@ adminRouter.get(
   "/orders/:id",
   validate({ params: idParamSchema }),
   asyncHandler(adminOrderController.getAdminOrder),
-);
-adminRouter.patch(
-  "/orders/:id/status",
-  validate({ params: idParamSchema, body: updateOrderStatusSchema }),
-  asyncHandler(adminOrderController.updateOrderStatus),
 );
 
 adminRouter.get("/dashboard/stats", asyncHandler(adminOrderController.getAdminStats));

@@ -164,7 +164,6 @@ export async function createBook(req: Request, res: Response) {
         judul: payload.judul,
         penulis: primaryAuthor,
         harga: payload.harga,
-        stok: payload.stok,
         coverUrl,
         categoryId,
         status: payload.status,
@@ -249,8 +248,8 @@ export async function updateBook(req: Request<{ id: string }>, res: Response) {
   const updates: Partial<typeof books.$inferInsert> = { updatedAt: new Date() };
 
   if (payload.judul !== undefined) {
+    // Keep the public URL stable when an editor changes the title.
     updates.judul = payload.judul;
-    updates.slug = await uniqueSlug(payload.judul, current.id);
   }
 
   if (payload.categoryId !== undefined || payload.kategori !== undefined) {
@@ -261,7 +260,6 @@ export async function updateBook(req: Request<{ id: string }>, res: Response) {
   if (payload.isbn !== undefined) updates.isbn = payload.isbn;
   if (payload.tahunTerbit !== undefined) updates.tahunTerbit = payload.tahunTerbit;
   if (payload.harga !== undefined) updates.harga = payload.harga;
-  if (payload.stok !== undefined) updates.stok = payload.stok;
   if (payload.status !== undefined) updates.status = payload.status;
   if (payload.berat !== undefined) updates.berat = payload.berat;
   if (payload.panjang !== undefined) updates.panjang = payload.panjang;

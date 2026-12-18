@@ -3,7 +3,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import type { Request, Response } from "express";
 
 import { db } from "../db";
-import { addresses, passwordResetTokens, users, type UserRow } from "../db/schema";
+import { addresses, passwordResetTokens, users, type AddressRow, type UserRow } from "../db/schema";
 import { config } from 'dotenv';
 config({ path: '.env' }); // or .env.local
 import { HttpError } from "../lib/http-error";
@@ -27,13 +27,7 @@ function generateOtp(): string {
   return String(randomInt(100000, 1000000));
 }
 
-export async function toPublicUser(user: UserRow) {
-  const addressRows = await db
-    .select()
-    .from(addresses)
-    .where(eq(addresses.userId, user.id))
-    .orderBy(addresses.createdAt);
-
+function serializePublicUser(user: UserRow, addressRows: AddressRow[]) {
   return {
     id: user.id,
     nama: user.nama,
@@ -42,6 +36,16 @@ export async function toPublicUser(user: UserRow) {
     alamatList: addressRows.map(serializeAddress),
     createdAt: user.createdAt,
   };
+}
+
+export async function toPublicUser(user: UserRow) {
+  const addressRows = await db
+    .select()
+    .from(addresses)
+    .where(eq(addresses.userId, user.id))
+    .orderBy(addresses.createdAt);
+
+  return serializePublicUser(user, addressRows);
 }
 
 function createSession(user: UserRow) {
@@ -53,30 +57,36 @@ function createSession(user: UserRow) {
 }
 
 export async function register(req: Request, res: Response) {
-  const { nama, email, password } = req.body as RegisterInput;
+  const { nama, alamat, email, password } = req.body as RegisterInput;
   const cleanEmail = normalizeEmail(email);
-
-  const [existing] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.email, cleanEmail))
-    .limit(1);
-
-  if (existing) {
-    throw new HttpError(409, "Email sudah digunakan.");
-  }
-
   const passwordHash = await hashPassword(password);
 
-  const [user] = await db
-    .insert(users)
-    .values({
-      nama: nama.trim(),
-      email: cleanEmail,
-      passwordHash,
-      role: "user",
-    })
-    .returning();
+  const { user, addressRows } = await db.transaction(async (tx) => {
+    const [user] = await tx
+      .insert(users)
+      .values({ nama, email: cleanEmail, passwordHash, role: "user" })
+      .onConflictDoNothing({ target: users.email })
+      .returning();
+
+    if (!user) throw new HttpError(409, "Email sudah digunakan.");
+    if (!alamat) return { user, addressRows: [] };
+
+    // Save the supplied address with the account. The buyer completes shipping details later.
+    const addressRows = await tx
+      .insert(addresses)
+      .values({
+        userId: user.id,
+        namaPenerima: user.nama,
+        alamatLengkap: alamat,
+        telepon: "",
+        provinsi: "",
+        kota: "",
+        kodePos: "",
+      })
+      .returning();
+
+    return { user, addressRows };
+  });
 
   primeAuthUserCache(user);
 
@@ -84,7 +94,7 @@ export async function register(req: Request, res: Response) {
     success: true,
     message: "Akun berhasil dibuat.",
     data: {
-      user: await toPublicUser(user),
+      user: serializePublicUser(user, addressRows),
       token: createSession(user),
     },
   });
@@ -162,14 +172,7 @@ export async function me(req: Request, res: Response) {
   res.json({
     success: true,
     message: "Profil pengguna berhasil diambil.",
-    data: {
-      id: user.id,
-      nama: user.nama,
-      email: user.email,
-      role: user.role,
-      alamatList: addressRows.map(serializeAddress),
-      createdAt: user.createdAt,
-    },
+    data: serializePublicUser(user, addressRows),
   });
 }
 

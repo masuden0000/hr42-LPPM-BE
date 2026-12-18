@@ -1,11 +1,11 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
 import type { Request, Response } from "express";
 
 import { db } from "../db";
 import { books, cartItems, carts, type CartRow } from "../db/schema";
 import { HttpError } from "../lib/http-error";
 import { serializeBooks } from "../lib/serializers";
-import type { AddCartItemInput, UpdateCartItemInput } from "../validators/schemas.js";
+import { MAX_ORDER_ITEM_QUANTITY, type AddCartItemInput, type UpdateCartItemInput } from "../validators/schemas.js";
 
 async function getOrCreateCart(userId: string): Promise<CartRow> {
   const [existing] = await db
@@ -57,13 +57,15 @@ async function buildCartResponse(userId: string) {
     .where(eq(cartItems.cartId, cart.id))
     .orderBy(asc(cartItems.createdAt));
 
-  const serializedBooks = await serializeBooks(rows.map((row) => row.book));
+  const publishedRows = rows.filter((row) => row.book.status === "published");
+  const serializedBooks = await serializeBooks(publishedRows.map((row) => row.book));
   const bookMap = new Map(serializedBooks.map((book) => [book.id, book]));
 
-  const items = rows.map((row) => ({
+  const items = publishedRows.map((row) => ({
     bookId: row.item.bookId,
     qty: row.item.qty,
-    hargaSnapshot: row.item.hargaSnapshot,
+    // Always surface the current catalog price so admin price/discount updates sync immediately.
+    hargaSnapshot: row.book.harga,
     book: bookMap.get(row.item.bookId),
   }));
 
@@ -96,28 +98,23 @@ export async function addCartItem(req: Request, res: Response) {
     throw new HttpError(404, "Buku tidak ditemukan.");
   }
 
-  if (book.stok <= 0) {
-    throw new HttpError(409, "Stok buku ini habis.");
-  }
+  // Apply the quantity limit inside the upsert so concurrent adds stay within it.
+  const [item] = await db
+    .insert(cartItems)
+    .values({ cartId: cart.id, bookId, qty, hargaSnapshot: book.harga })
+    .onConflictDoUpdate({
+      target: [cartItems.cartId, cartItems.bookId],
+      set: {
+        qty: sql`${cartItems.qty} + ${qty}`,
+        hargaSnapshot: book.harga,
+        updatedAt: new Date(),
+      },
+      setWhere: lte(cartItems.qty, MAX_ORDER_ITEM_QUANTITY - qty),
+    })
+    .returning({ id: cartItems.id });
 
-  const existing = await findCartItem(cart.id, bookId);
-
-  if ((existing?.qty ?? 0) + qty > book.stok) {
-    throw new HttpError(409, "Jumlah melebihi stok tersedia.");
-  }
-
-  if (existing) {
-    await db
-      .update(cartItems)
-      .set({ qty: existing.qty + qty, updatedAt: new Date() })
-      .where(eq(cartItems.id, existing.id));
-  } else {
-    await db.insert(cartItems).values({
-      cartId: cart.id,
-      bookId,
-      qty,
-      hargaSnapshot: book.harga,
-    });
+  if (!item) {
+    throw new HttpError(409, `Maksimal ${MAX_ORDER_ITEM_QUANTITY} unit per buku.`);
   }
 
   res.status(201).json({
@@ -149,18 +146,13 @@ export async function updateCartItem(req: Request<{ bookId: string }>, res: Resp
   }
 
   const [book] = await db.select().from(books).where(eq(books.id, bookId)).limit(1);
-
-  if (!book) {
+  if (!book || book.status !== "published") {
     throw new HttpError(404, "Buku tidak ditemukan.");
-  }
-
-  if (qty > book.stok) {
-    throw new HttpError(409, "Jumlah melebihi stok tersedia.");
   }
 
   await db
     .update(cartItems)
-    .set({ qty, updatedAt: new Date() })
+    .set({ qty, hargaSnapshot: book.harga, updatedAt: new Date() })
     .where(eq(cartItems.id, existing.id));
 
   res.json({

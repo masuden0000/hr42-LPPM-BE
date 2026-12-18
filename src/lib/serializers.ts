@@ -86,7 +86,8 @@ export async function serializeBooks(rows: BookRow[]) {
   return rows.map((book) => {
     const discount = discountMap.get(book.id);
     const authors = authorsMap.get(book.id) ?? [book.penulis];
-    const images = imagesMap.get(book.id) ?? (book.coverUrl ? [book.coverUrl] : []);
+    // Use the same ordered gallery in Kelola Produk and on the storefront.
+    const images = uniqueStrings([book.coverUrl, ...(imagesMap.get(book.id) ?? [])]);
 
     return {
       id: book.id,
@@ -94,8 +95,7 @@ export async function serializeBooks(rows: BookRow[]) {
       judul: book.judul,
       penulis: book.penulis,
       harga: book.harga,
-      stok: book.stok,
-      coverUrl: book.coverUrl,
+      coverUrl: images[0] ?? "",
       kategori: book.categoryId ? (categoryMap.get(book.categoryId) ?? "") : "",
       categoryId: book.categoryId,
       status: book.status,

@@ -1,6 +1,7 @@
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import type { Request, Response } from "express";
 
+import { CHECKOUT_COURIER } from "../constants";
 import { db } from "../db";
 import {
   addresses,
@@ -11,6 +12,8 @@ import {
   orderStatusHistory,
   orders,
   payments,
+  shipments,
+  shipmentTrackingEvents,
   type BookRow,
 } from "../db/schema";
 
@@ -24,7 +27,7 @@ import {
 } from "../lib/order-helpers";
 import { getPagination, paginationMeta } from "../lib/pagination";
 import { serializeOrders } from "../lib/serializers";
-import type { CreateOrderInput, OrderListQuery } from "../validators/schemas.js";
+import { addressPayloadSchema, type CreateOrderInput, type OrderListQuery } from "../validators/schemas.js";
 
 interface OrderLine {
   bookId: string;
@@ -57,6 +60,9 @@ async function resolveAddress(userId: string, input: CreateOrderInput): Promise<
     if (!address) {
       throw new HttpError(404, "Alamat pengiriman tidak ditemukan.");
     }
+    if (!addressPayloadSchema.safeParse(address).success) {
+      throw new HttpError(422, "Lengkapi alamat pengiriman sebelum melanjutkan.");
+    }
 
     return {
       addressId: address.id,
@@ -84,13 +90,9 @@ async function resolveAddress(userId: string, input: CreateOrderInput): Promise<
   throw new HttpError(422, "Alamat pengiriman wajib diisi.");
 }
 
-function assertPurchasable(book: BookRow | undefined, qty: number) {
+function assertPurchasable(book: BookRow | undefined) {
   if (!book || book.status !== "published") {
     throw new HttpError(404, "Salah satu buku pada pesanan tidak ditemukan.");
-  }
-
-  if (book.stok < qty) {
-    throw new HttpError(409, `Stok buku "${book.judul}" tidak mencukupi.`);
   }
 
   return book;
@@ -107,7 +109,7 @@ async function buildLinesFromPayload(
   const bookMap = new Map(bookRows.map((book) => [book.id, book]));
 
   return items.map((item) => {
-    const book = assertPurchasable(bookMap.get(item.bookId), item.qty);
+    const book = assertPurchasable(bookMap.get(item.bookId));
     return {
       bookId: book.id,
       judul: book.judul,
@@ -138,15 +140,15 @@ async function buildLinesFromCart(userId: string) {
   }
 
   const lines = rows.map(({ item, book }) => {
-    assertPurchasable(book, item.qty);
+    assertPurchasable(book);
     return {
       bookId: book.id,
       judul: book.judul,
       penulis: book.penulis,
-      harga: item.hargaSnapshot,
+      harga: book.harga,
       qty: item.qty,
       coverUrl: book.coverUrl,
-      lineTotal: item.hargaSnapshot * item.qty,
+      lineTotal: book.harga * item.qty,
     };
   });
 
@@ -205,6 +207,7 @@ export async function createOrder(req: Request, res: Response) {
         status: "pending_payment",
         subtotal,
         shippingFee,
+        courierName: CHECKOUT_COURIER,
         adminFee,
         discountTotal: 0,
         total,
@@ -329,50 +332,45 @@ export async function payOrder(req: Request<{ id: string }>, res: Response) {
     throw new HttpError(409, "Pesanan tidak dapat dibayar pada status saat ini.");
   }
 
-  const items = await db
-    .select()
-    .from(orderItems)
-    .where(eq(orderItems.orderId, order.id));
-
   await db.transaction(async (tx) => {
-    // Serialize confirmations for the same order before updating stock.
+    // Lock the order to prevent duplicate payment confirmations.
     const [locked] = await tx.select().from(orders).where(eq(orders.id, order.id)).for("update");
     if (!locked || !["pending_payment", "menunggu_pembayaran"].includes(locked.status)) {
       throw new HttpError(409, "Pesanan sudah diproses.");
     }
-    for (const item of items.sort((a, b) => (a.bookId ?? "").localeCompare(b.bookId ?? ""))) {
-      if (!item.bookId) continue;
-
-      const [book] = await tx
-        .select()
-        .from(books)
-        .where(eq(books.id, item.bookId))
-        .for("update");
-
-      if (!book || book.stok < item.qty) {
-        throw new HttpError(
-          409,
-          `Stok buku "${item.judul}" tidak mencukupi untuk menyelesaikan pembayaran.`,
-        );
-      }
-
-      await tx
-        .update(books)
-        .set({ stok: book.stok - item.qty, updatedAt: new Date() })
-        .where(eq(books.id, book.id));
-    }
-
     const now = new Date();
 
     await tx
       .update(orders)
-      .set({ status: "paid", paidAt: now, updatedAt: now })
+      .set({
+        status: "paid",
+        paidAt: now,
+        updatedAt: now,
+        courierName: locked.courierName ?? CHECKOUT_COURIER,
+      })
       .where(eq(orders.id, order.id));
 
     await tx
       .update(payments)
       .set({ status: "paid", paidAt: now })
       .where(eq(payments.orderId, order.id));
+
+    const [shipment] = await tx
+      .insert(shipments)
+      .values({ orderId: order.id, status: "awaiting_pickup" })
+      .onConflictDoUpdate({
+        target: shipments.orderId,
+        set: { status: "awaiting_pickup", updatedAt: now },
+      })
+      .returning({ id: shipments.id });
+
+    await tx.insert(shipmentTrackingEvents).values({
+      shipmentId: shipment.id,
+      status: "awaiting_pickup",
+      description: "Pembayaran terverifikasi. Pesanan sedang disiapkan untuk pengiriman.",
+      location: "LPPM UPNVJ Press",
+      occurredAt: now,
+    });
 
     await tx.insert(orderStatusHistory).values({
       orderId: order.id,

@@ -36,12 +36,12 @@ Pengaturan tambahan mencakup `HOST`, `DATABASE_SSL`, `DATABASE_POOL_MAX` (defaul
 | `src/db/index.ts`, `src/db/seed.ts` | Konfigurasi pool `postgres.js` (`prepare: false`) dan data contoh |
 | `src/lib` | Serializer paralel, pagination, JWT, password, upload Supabase Storage (`submission-media.ts`), event bus SSE |
 | `src/constants.ts` | Nilai enum status/role bersama schema dan validator |
-| `tests/routes.cjs` | Pengujian integrasi HTTP (`49` route unik `/api/v1`) di dalam transaksi rollback |
+| `tests/routes.cjs` | Pengujian integrasi HTTP (`50` route unik `/api/v1`) di dalam transaksi rollback |
 
 ## Kontrak HTTP
 
 - Respons sukses berbentuk `{ success: true, message, data }` (ditambah `meta: { page, limit, total, totalPages }` untuk daftar berpaginasi; default `limit = 10`, maksimum `100`).
-- Respons gagal berbentuk `{ success: false, message, errors? }` (`422` validasi gagal, `401` token tidak ada/kedaluwarsa, `403` role ditolak, `404` data tidak ditemukan, `409` konflik bisnis/stok, `413` ukuran unggahan melebihi batas).
+- Respons gagal berbentuk `{ success: false, message, errors? }` (`422` validasi gagal, `401` token tidak ada/kedaluwarsa, `403` role ditolak, `404` data tidak ditemukan, `409` konflik bisnis, `413` ukuran unggahan melebihi batas).
 - Header `Authorization: Bearer <token>` wajib untuk route terlindungi. `requireAuth` memverifikasi JWT dan memakai cache in-memory 60 detik (`authUserCache`); `requireAdmin` memastikan `role === "admin"`.
 - Pada Express 5, `req.query` bersifat getter read-only; middleware `validate` menaruh query tervalidasi di `res.locals.query`.
 
@@ -52,12 +52,12 @@ Seluruh path berikut diawali **`/api/v1`**:
 | Kelompok | Method dan path |
 | --- | --- |
 | Health | `GET /health` |
-| Auth | `POST /auth/register`, `/auth/login`, `/auth/admin/login`, `/auth/forgot-password`, `/auth/verify-otp`, `/auth/reset-password`, `/auth/logout`; `GET /auth/me` |
+| Auth | `POST /auth/register` menerima `nama`, `email`, `password`, dan `alamat` opsional untuk membuat alamat awal. Rute lain `POST /auth/login`, `/auth/admin/login`, `/auth/forgot-password`, `/auth/verify-otp`, `/auth/reset-password`, `/auth/logout`, dan `GET /auth/me`. |
 | Profil dan alamat | `PATCH /profile`, `PATCH /profile/password`, `PATCH /profile/email`; `GET/POST /addresses`, `PATCH/DELETE /addresses/:id` |
-| Katalog publik | `GET /books`, `GET /books/:id` (`slug` atau UUID), `GET /categories` |
+| Katalog publik | `GET /books`, `GET /books/:id` (`slug` atau UUID), `GET /book-collections`, dan `GET /categories`. Buku berstatus `published` dibaca dari sumber yang sama dengan admin. Slug tetap sama saat judul diedit. |
 | Keranjang | `GET/DELETE /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:bookId` |
 | Pesanan pembeli | `GET/POST /orders`, `GET /orders/:id` (`orderNumber` atau UUID), `POST /orders/:id/pay` |
-| Pengajuan | `POST /submissions/public` (publik tanpa login); `POST/GET /submissions`, `GET /submissions/:id` (`kode` atau UUID, butuh login) |
+| Pengajuan internal | `POST /submissions/public`, `POST/GET /submissions`, `GET /submissions/:id` (`kode` atau UUID). Semua memerlukan token admin. |
 | Admin unggahan media | `POST /admin/uploads/product-images`, `POST /admin/uploads/product-preview` |
 | Admin produk | `GET/POST /admin/books`, `PATCH /admin/books/bulk-discount`, `GET/PATCH/DELETE /admin/books/:id` (`slug` atau UUID), `PATCH /admin/books/:id/status` |
 | Admin kategori | `GET/POST /admin/categories`, `POST /admin/categories/bulk-delete`, `PATCH/DELETE /admin/categories/:id` |
@@ -73,7 +73,7 @@ Contoh respons `GET /api/v1/health`:
 ## Data, penyimpanan media, dan alur bisnis
 
 - **Akun & keamanan:** Identitas disimpan di `users` dengan hash password; `PATCH /profile/password` melayani perubahan password pembeli maupun admin (dengan validasi kekuatan password admin: minimal 8 karakter, huruf besar, huruf kecil, dan angka).
-- **Produk & dokumen preview:** Buku (`books`) memiliki relasi kategori, daftar penulis (`book_authors`), kata kunci (`book_keywords`), galeri gambar (`book_images`), diskon (`book_discounts`), `stok`, referensi opsional `submission_id`, serta metadata dokumen preview (`preview_url`, `preview_nama`, `preview_tipe`, `preview_ukuran` → `previewDokumen` di JSON). Status produk adalah `draft`, `published`, atau `archived`.
+- **Produk & dokumen preview:** Buku (`books`) memiliki relasi kategori, daftar penulis (`book_authors`), kata kunci (`book_keywords`), galeri gambar (`book_images`), diskon (`book_discounts`), referensi opsional `submission_id`, serta metadata dokumen preview (`preview_url`, `preview_nama`, `preview_tipe`, `preview_ukuran` → `previewDokumen` di JSON). Status produk adalah `draft`, `published`, atau `archived`.
 - **Unggahan media (`src/lib/submission-media.ts`):**
   - Parser JSON default dibatasi `2mb`. Tiga route unggahan dilewatkan dari limit `2mb` di `src/app.ts`:
     1. `POST /api/v1/submissions/public` (`35mb` JSON, maks. 15 file, maks. `25 MB`/file: `isPreview: true` **khusus `PDF`**, sedangkan gambar produk `isPreview: false` **khusus `JPG/PNG/WEBP`**) → bucket `pengajuan-media/<kode>/*`.
@@ -86,5 +86,6 @@ Contoh respons `GET /api/v1/health`:
 
 - `npm run build` menjalankan `eslint src && tsc`.
 - `npm run db:generate` membuat migrasi Drizzle dari `src/db/schema.ts`; `npm run db:migrate` menerapkannya; `npm run db:seed` mengisi data contoh (bukan mekanisme reset password akun lama).
+- Untuk database lama, terapkan [SQL penghapusan stok](supabase/schema-changes/20261217_remove_book_stock.sql) setelah backend baru berjalan.
 - Jaga sinkronisasi `src/db/schema.ts` dengan Supabase (`fgizgwliobuhnjmvgqxb`), pertahankan RLS + policy `backend_only_deny_client` di seluruh 21 tabel `public`, dan jalankan pemeriksaan `get_issues` Supabase setiap kali mengubah skema.
-- `npm run test:routes` membangun aplikasi lalu menguji **`49` route unik `/api/v1`** terhadap database dalam transaksi yang di-rollback. Route `POST /submissions/public`, `POST /admin/uploads/*`, dan SSE `/admin/submissions/stream` diuji secara terpisah karena melibatkan penyimpanan objek/stream terbuka.
+- `npm run test:routes` membangun aplikasi lalu menguji **`50` route unik `/api/v1`** terhadap database dalam transaksi yang di-rollback. Route `POST /submissions/public`, `POST /admin/uploads/*`, dan SSE `/admin/submissions/stream` diuji secara terpisah karena melibatkan penyimpanan objek/stream terbuka.

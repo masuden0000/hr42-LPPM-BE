@@ -19,4 +19,4 @@ Untuk konteks sistem penuh (relasi FE ↔ BE ↔ Supabase DB & Storage, daftar e
 ## Verifikasi Sebelum Selesai
 - Build & Lint: `npm run build` (`eslint src && tsc`)
 - Health check runtime: `GET http://localhost:8001/api/v1/health`
-- Pengujian route (opsional, transaksi rollback pada DB uji): `npm run test:routes` (`48` route unik `/api/v1`)
+- Pengujian route (opsional, transaksi rollback pada DB uji): `npm run test:routes` (`49` route unik `/api/v1`)

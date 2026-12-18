@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { db } from "../db";
 import { books, categories, submissions } from "../db/schema";
@@ -88,7 +88,7 @@ export async function resolveSubmissionId(identifier: string): Promise<string> {
   return submission.id;
 }
 
-export async function uniqueSlug(judul: string, excludeId?: string): Promise<string> {
+export async function uniqueSlug(judul: string): Promise<string> {
   const base = slugify(judul) || "buku";
   let candidate = base;
   let counter = 1;
@@ -98,11 +98,7 @@ export async function uniqueSlug(judul: string, excludeId?: string): Promise<str
     const [existing] = await db
       .select({ id: books.id })
       .from(books)
-      .where(
-        excludeId
-          ? and(eq(books.slug, candidate), ne(books.id, excludeId))
-          : eq(books.slug, candidate),
-      )
+      .where(eq(books.slug, candidate))
       .limit(1);
 
     if (!existing) {

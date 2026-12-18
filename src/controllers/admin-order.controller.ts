@@ -16,9 +16,7 @@ import type { Request, Response } from "express";
 import { db } from "../db";
 import {
   books,
-  orderStatusHistory,
   orders,
-  payments,
   submissions,
   users,
 } from "../db/schema";
@@ -26,10 +24,7 @@ import { endOfDay, startOfDay } from "../lib/helpers";
 import { requireOrderByIdentifier } from "../lib/order-helpers";
 import { getPagination, paginationMeta } from "../lib/pagination";
 import { serializeOrders } from "../lib/serializers";
-import type {
-  AdminOrderListQuery,
-  UpdateOrderStatusInput,
-} from "../validators/schemas.js";
+import type { AdminOrderListQuery } from "../validators/schemas.js";
 
 export async function listAdminOrders(req: Request, res: Response) {
   const query = res.locals.query as AdminOrderListQuery;
@@ -92,51 +87,6 @@ export async function getAdminOrder(req: Request<{ id: string }>, res: Response)
   });
 }
 
-export async function updateOrderStatus(req: Request<{ id: string }>, res: Response) {
-  const { status, note } = req.body as UpdateOrderStatusInput;
-  const order = await requireOrderByIdentifier(req.params.id);
-  const now = new Date();
-
-  await db.transaction(async (tx) => {
-    await tx
-      .update(orders)
-      .set({
-        status,
-        updatedAt: now,
-        ...(status === "paid" && !order.paidAt ? { paidAt: now } : {}),
-      })
-      .where(eq(orders.id, order.id));
-
-    if (status === "paid") {
-      await tx
-        .update(payments)
-        .set({ status: "paid", paidAt: order.paidAt ?? now })
-        .where(eq(payments.orderId, order.id));
-    } else if (status === "gagal") {
-      await tx
-        .update(payments)
-        .set({ status: "failed" })
-        .where(eq(payments.orderId, order.id));
-    }
-
-    await tx.insert(orderStatusHistory).values({
-      orderId: order.id,
-      status,
-      note: note ?? `Status pesanan diubah oleh admin menjadi ${status}.`,
-      changedBy: req.user!.id,
-    });
-  });
-
-  const [updated] = await db.select().from(orders).where(eq(orders.id, order.id)).limit(1);
-  const [serialized] = await serializeOrders([updated]);
-
-  res.json({
-    success: true,
-    message: "Status pesanan berhasil diperbarui.",
-    data: serialized,
-  });
-}
-
 export async function getAdminStats(_req: Request, res: Response) {
   const [
     orderStats,
@@ -144,7 +94,6 @@ export async function getAdminStats(_req: Request, res: Response) {
     bookStats,
     userStats,
     submissionStats,
-    lowStockStats,
     recentOrders,
   ] = await Promise.all([
     db.select({ value: count() }).from(orders),
@@ -165,10 +114,6 @@ export async function getAdminStats(_req: Request, res: Response) {
       .select({ value: count() })
       .from(submissions)
       .where(eq(submissions.status, "menunggu")),
-    db
-      .select({ value: count() })
-      .from(books)
-      .where(and(eq(books.status, "published"), lte(books.stok, 5))),
     db.select().from(orders).orderBy(desc(orders.createdAt)).limit(5),
   ]);
 
@@ -181,7 +126,6 @@ export async function getAdminStats(_req: Request, res: Response) {
       totalBooks: Number(bookStats[0]?.value ?? 0),
       totalUsers: Number(userStats[0]?.value ?? 0),
       pendingSubmissions: Number(submissionStats[0]?.value ?? 0),
-      lowStockBooks: Number(lowStockStats[0]?.value ?? 0),
       recentOrders: await serializeOrders(recentOrders),
     },
   });

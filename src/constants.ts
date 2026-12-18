@@ -10,6 +10,8 @@ export const PRODUCT_STATUS_VALUES = ["draft", "published", "archived"] as const
 export const SUBMISSION_STATUS_VALUES = ["menunggu", "diproses", "selesai"] as const;
 
 export const PAYMENT_METHOD_VALUES = ["BCA_VA", "BNI_VA", "BRI_VA"] as const;
+export const CHECKOUT_PAYMENT_METHOD = "BNI_VA";
+export const CHECKOUT_COURIER = "J&T Express Indonesia";
 
 export const PAYMENT_STATUS_VALUES = ["pending", "paid", "expired", "failed"] as const;
 

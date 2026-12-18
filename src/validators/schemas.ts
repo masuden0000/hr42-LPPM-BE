@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import {
+  CHECKOUT_PAYMENT_METHOD,
   ORDER_STATUS_VALUES,
-  PAYMENT_METHOD_VALUES,
   PRODUCT_STATUS_VALUES,
   SUBMISSION_STATUS_VALUES,
 } from "../constants";
@@ -39,8 +39,11 @@ const optionalDateString = z
 /* Auth                                                                       */
 /* -------------------------------------------------------------------------- */
 
+const addressLineSchema = z.string().trim().min(10, "Alamat lengkap minimal 10 karakter.").max(500);
+
 export const registerSchema = z.object({
   nama: z.string().trim().min(3, "Nama minimal 3 karakter.").max(160),
+  alamat: addressLineSchema.optional(),
   email: z.string().trim().email("Format email tidak valid.").max(255),
   password: z.string().min(6, "Kata sandi minimal 6 karakter.").max(128),
 });
@@ -106,7 +109,7 @@ export const addressPayloadSchema = z.object({
     .string()
     .trim()
     .regex(/^[0-9]{10,20}$/, "Nomor telepon harus 10-20 digit angka."),
-  alamatLengkap: z.string().trim().min(10, "Alamat lengkap minimal 10 karakter.").max(500),
+  alamatLengkap: addressLineSchema,
   provinsi: z.string().trim().min(2, "Provinsi wajib diisi.").max(100),
   kota: z.string().trim().min(2, "Kota wajib diisi.").max(100),
   kodePos: z.string().trim().regex(/^[0-9]{5}$/, "Kode pos harus 5 digit angka."),
@@ -139,6 +142,11 @@ const bookListQueryBase = paginationQuerySchema.extend({
 export const bookListQuerySchema = bookListQueryBase;
 export const adminBookListQuerySchema = bookListQueryBase;
 
+export const bookSearchQuerySchema = z.object({
+  q: z.string().trim().max(200).default(""),
+  limit: z.coerce.number().int().min(1).max(50).default(24),
+});
+
 const previewDocumentSchema = z.object({
   nama: z.string().trim().min(1).max(255),
   tipe: z.string().trim().min(1).max(32),
@@ -154,7 +162,6 @@ const bookCoreFields = {
   isbn: z.string().trim().min(1, "ISBN wajib diisi.").max(32),
   tahunTerbit: z.string().trim().min(1, "Tahun terbit wajib diisi.").max(8),
   harga: z.coerce.number().int().nonnegative("Harga tidak boleh negatif."),
-  stok: z.coerce.number().int().nonnegative().default(10),
   coverUrl: z.string().trim().optional(),
   status: z.enum(PRODUCT_STATUS_VALUES).default("draft"),
   berat: z.coerce.number().nonnegative().default(0),
@@ -201,7 +208,6 @@ export const updateBookSchema = z.object({
   isbn: bookCoreFields.isbn.optional(),
   tahunTerbit: bookCoreFields.tahunTerbit.optional(),
   harga: z.coerce.number().int().nonnegative().optional(),
-  stok: z.coerce.number().int().nonnegative().optional(),
   coverUrl: z.string().trim().optional(),
   status: z.enum(PRODUCT_STATUS_VALUES).optional(),
   berat: z.coerce.number().nonnegative().optional(),
@@ -261,13 +267,15 @@ export const bulkDeleteCategoriesSchema = z.object({
 /* Cart                                                                       */
 /* -------------------------------------------------------------------------- */
 
+export const MAX_ORDER_ITEM_QUANTITY = 99;
+
 export const addCartItemSchema = z.object({
   bookId: z.string().uuid("ID buku tidak valid."),
-  qty: z.coerce.number().int().min(1).max(99).default(1),
+  qty: z.coerce.number().int().min(1).max(MAX_ORDER_ITEM_QUANTITY).default(1),
 });
 
 export const updateCartItemSchema = z.object({
-  qty: z.coerce.number().int().min(0).max(99),
+  qty: z.coerce.number().int().min(0).max(MAX_ORDER_ITEM_QUANTITY),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -276,14 +284,14 @@ export const updateCartItemSchema = z.object({
 
 export const createOrderSchema = z
   .object({
-    paymentMethod: z.enum(PAYMENT_METHOD_VALUES),
+    paymentMethod: z.literal(CHECKOUT_PAYMENT_METHOD, { error: "Gunakan BNI Virtual Account untuk pesanan baru." }),
     addressId: z.string().uuid("ID alamat tidak valid.").optional(),
     address: addressPayloadSchema.optional(),
     items: z
       .array(
         z.object({
           bookId: z.string().uuid("ID buku tidak valid."),
-          qty: z.coerce.number().int().min(1).max(99),
+          qty: z.coerce.number().int().min(1).max(MAX_ORDER_ITEM_QUANTITY),
         }),
       )
       .min(1)
@@ -302,11 +310,6 @@ export const adminOrderListQuerySchema = orderListQuerySchema.extend({
   q: z.string().trim().optional(),
   startDate: optionalDateString,
   endDate: optionalDateString,
-});
-
-export const updateOrderStatusSchema = z.object({
-  status: z.enum(ORDER_STATUS_VALUES),
-  note: z.string().trim().max(500).optional(),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -424,6 +427,7 @@ export type ChangeAdminPasswordInput = z.infer<typeof changeAdminPasswordSchema>
 export type AddressPayloadInput = z.infer<typeof addressPayloadSchema>;
 export type UpdateAddressInput = z.infer<typeof updateAddressSchema>;
 export type BookListQuery = z.infer<typeof bookListQuerySchema>;
+export type BookSearchQuery = z.infer<typeof bookSearchQuerySchema>;
 export type CreateBookInput = z.infer<typeof createBookSchema>;
 export type UpdateBookInput = z.infer<typeof updateBookSchema>;
 export type UpdateBookStatusInput = z.infer<typeof updateBookStatusSchema>;
@@ -436,7 +440,6 @@ export type UpdateCartItemInput = z.infer<typeof updateCartItemSchema>;
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
 export type AdminOrderListQuery = z.infer<typeof adminOrderListQuerySchema>;
-export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
 export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;
 export type SubmissionListQuery = z.infer<typeof submissionListQuerySchema>;
 export type UpdateSubmissionStatusInput = z.infer<typeof updateSubmissionStatusSchema>;
